@@ -132,7 +132,10 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @property (nonatomic, assign) BOOL charging;
 @property (nonatomic, assign) BOOL fullyCharged;
 @property (nonatomic, assign) BOOL lowPower;
-@property (nonatomic, assign) int signalBars;            // 0..4
+@property (nonatomic, assign) int signalBars;            // 0..4, native top SIM
+@property (nonatomic, assign) int secondarySignalBars;   // 0..4, native bottom SIM
+@property (nonatomic, assign) BOOL hasSecondaryCellular;
+@property (nonatomic, assign) BOOL secondaryNoService;
 @property (nonatomic, assign) BOOL wifiConnected;
 @property (nonatomic, assign) int wifiBars;              // 0..3
 @property (nonatomic, assign) BOOL airplaneMode;
@@ -152,6 +155,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @property (nonatomic, strong) DuoState *state;
 @property (nonatomic, strong) DuoConfig *config;
 @property (nonatomic, assign) CGFloat topInset;
+@property (nonatomic, assign) CGFloat bottomInset;
 @end
 
 @implementation DuoRingView
@@ -239,7 +243,7 @@ static UIColor *DuoDefaultTint(void) {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
-    CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset));
+    CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset - self.bottomInset));
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
     CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
 
@@ -251,26 +255,41 @@ static UIColor *DuoDefaultTint(void) {
     // Colors.
     UIColor *tint = s.systemTint ? s.systemTint : DuoDefaultTint();
     UIColor *ringTrack = cfg.enableCustomColors && cfg.customRingTrackColor ? cfg.customRingTrackColor : [tint colorWithAlphaComponent:0.28];
-    UIColor *progress;
-    if (cfg.enableCustomColors && cfg.customRingProgressColor) {
-        progress = cfg.customRingProgressColor;
-    } else if (s.lowPower) {
-        progress = [UIColor colorWithRed:1.0 green:0.78 blue:0.10 alpha:1.0];
-    } else if (s.batteryLevel <= 0.20) {
-        progress = [UIColor colorWithRed:1.0 green:0.27 blue:0.27 alpha:1.0];
-    } else if (s.charging) {
-        progress = [UIColor colorWithRed:0.20 green:0.90 blue:0.39 alpha:1.0];
-    } else {
-        progress = tint;
-    }
+    UIColor *progress = cfg.enableCustomColors && cfg.customRingProgressColor ? cfg.customRingProgressColor : tint;
     UIColor *signalColor = cfg.enableCustomColors && cfg.customSignalColor ? cfg.customSignalColor : tint;
     UIColor *wifiColor = cfg.enableCustomColors && cfg.customWifiColor ? cfg.customWifiColor : tint;
-    UIColor *boltColor = cfg.enableCustomColors && cfg.customBoltColor ? cfg.customBoltColor : [UIColor colorWithRed:1.0 green:0.82 blue:0.20 alpha:1.0];
-    if (cfg.showVPNColor && s.vpnConnected && !cfg.enableCustomColors) {
-        wifiColor = [UIColor colorWithRed:0.72 green:0.52 blue:1.0 alpha:1.0];
-    }
+    UIColor *boltColor = cfg.enableCustomColors && cfg.customBoltColor ? cfg.customBoltColor : tint;
 
-    // Track.
+    // The number straddles the top rim. Cut the stroke away instead of painting
+    // an opaque background over it: this stays correct on translucent backdrops.
+    CGFloat inner = MAX(4, radius * 2.0 - lineW * 1.8);
+    NSString *small = nil;
+    if (s.charging && cfg.showChargingTime && s.minutesToFull > 0) {
+        int m = s.minutesToFull;
+        small = m >= 60 ? [NSString stringWithFormat:@"%dh%d", m / 60, m % 60] : [NSString stringWithFormat:@"%dm", m];
+    } else if (cfg.showBatteryPercent) {
+        small = [NSString stringWithFormat:@"%d", (int)lround(s.batteryLevel * 100.0)];
+    }
+    CGRect textRect = CGRectZero;
+    NSDictionary *textAttrs = nil;
+    if (small.length) {
+        CGFloat fontSize = MAX(5.0, inner * MAX(0.25, cfg.batteryPercentSize) * 0.42);
+        UIFont *font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
+        textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:tint};
+        CGSize size = [small sizeWithAttributes:textAttrs];
+        if (size.width > inner * 0.95) {
+            font = [UIFont systemFontOfSize:MAX(4.5, fontSize * inner * 0.95 / size.width) weight:UIFontWeightBold];
+            textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:tint};
+            size = [small sizeWithAttributes:textAttrs];
+        }
+        textRect = CGRectMake(center.x - size.width / 2, center.y - radius - size.height / 2, size.width, size.height);
+    }
+    CGContextSaveGState(ctx);
+    if (small.length) {
+        CGContextAddRect(ctx, self.bounds);
+        CGContextAddRect(ctx, CGRectInset(textRect, -MAX(1.5, lineW * 0.65), -lineW / 2));
+        CGContextEOClip(ctx);
+    }
     [self drawArcCenter:center radius:radius from:-90.0 to:270.0 color:ringTrack width:lineW];
 
     // Battery progress ring (starting at top, clockwise).
@@ -280,69 +299,45 @@ static UIColor *DuoDefaultTint(void) {
         [self drawArcCenter:center radius:radius from:-90.0 to:-90.0 + 360.0 * progressFraction color:progress width:lineW];
     }
 
-    // Signal dots along the bottom of the ring.
-    CGFloat dotR = MAX(1.1, side * 0.055);
-    CGFloat gap = dotR * 2.7;
-    CGFloat dotsY = center.y + radius + lineW / 2.0 + dotR * 0.6;
-    if (dotsY + dotR > self.bounds.size.height - 0.5) {
-        dotsY = self.bounds.size.height - dotR - 0.5;
-    }
-    int totalDots = 4;
-    int lit = s.airplaneMode ? 0 : MAX(0, MIN(totalDots, s.signalBars));
-    for (int i = 0; i < totalDots; i++) {
-        CGFloat x = center.x + (i - (totalDots - 1) / 2.0) * gap;
-        UIBezierPath *d = [UIBezierPath bezierPathWithArcCenter:CGPointMake(x, dotsY) radius:dotR startAngle:0 endAngle:2 * M_PI clockwise:YES];
-        UIColor *c = (i < lit) ? signalColor : [tint colorWithAlphaComponent:0.25];
-        if (s.noService && i == 0) c = [tint colorWithAlphaComponent:0.25];
-        [c setFill];
-        [d fill];
+    CGContextRestoreGState(ctx);
+
+    // One row per SIM, in the same top/bottom order as the native dual signal.
+    CGFloat dotR = MAX(0.85, side * 0.043);
+    CGFloat gap = dotR * 2.8;
+    CGFloat dotsY = center.y + radius + lineW / 2.0 + dotR * 1.4;
+    int rows = s.hasSecondaryCellular ? 2 : 1;
+    for (int row = 0; row < rows; row++) {
+        BOOL noService = row == 0 ? s.noService : s.secondaryNoService;
+        int bars = row == 0 ? s.signalBars : s.secondarySignalBars;
+        int lit = s.airplaneMode || noService ? 0 : MAX(0, MIN(4, bars));
+        for (int i = 0; i < 4; i++) {
+            CGPoint point = CGPointMake(center.x + (i - 1.5) * gap, dotsY + row * dotR * 2.8);
+            UIBezierPath *dot = [UIBezierPath bezierPathWithArcCenter:point radius:dotR startAngle:0 endAngle:2 * M_PI clockwise:YES];
+            UIColor *color = i < lit ? signalColor : [tint colorWithAlphaComponent:0.25];
+            [color setFill];
+            [dot fill];
+        }
     }
 
-    // Center content: charging bolt, Wi-Fi fan or network text.
-    CGFloat inner = radius * 2.0 - lineW * 1.8;
-    if (inner < 4) inner = MAX(4, radius * 1.2);
-    CGPoint symbolCenter = CGPointMake(center.x, center.y - inner * 0.04);
+    // Move the network glyph down to leave room for the inset battery number.
+    CGFloat contentShift = small.length ? inner * 0.13 : 0;
+    CGPoint symbolCenter = CGPointMake(center.x, center.y + contentShift);
 
     if (s.charging && cfg.showChargingBolt) {
-        [self drawBoltAt:CGPointMake(center.x, center.y - inner * 0.12) side:inner * 0.62 color:boltColor];
+        [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - inner * 0.12) side:inner * 0.52 color:boltColor];
         if (s.wifiConnected) {
-            [self drawWifiFanCenter:CGPointMake(center.x, center.y + inner * 0.22) maxSide:inner * 0.32 color:wifiColor alpha:0.95];
+            [self drawWifiFanCenter:CGPointMake(symbolCenter.x, symbolCenter.y + inner * 0.23) maxSide:inner * 0.30 color:wifiColor alpha:0.95];
         } else if (s.networkTypeText.length) {
-            [self drawText:s.networkTypeText atCenter:CGPointMake(center.x, center.y + inner * 0.24) maxWidth:inner * 0.95 maxHeight:inner * 0.30 color:wifiColor weight:UIFontWeightHeavy];
+            [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + inner * 0.24) maxWidth:inner * 0.9 maxHeight:inner * 0.28 color:wifiColor weight:UIFontWeightHeavy];
         }
     } else if (s.airplaneMode) {
         [self drawText:@"✈" atCenter:symbolCenter maxWidth:inner * 0.85 maxHeight:inner * 0.5 color:wifiColor weight:UIFontWeightSemibold];
     } else if (s.wifiConnected) {
-        [self drawWifiFanCenter:CGPointMake(center.x, center.y - inner * 0.06) maxSide:inner * 0.72 color:wifiColor alpha:0.95];
+        [self drawWifiFanCenter:symbolCenter maxSide:inner * 0.64 color:wifiColor alpha:0.95];
     } else if (s.networkTypeText.length) {
-        [self drawText:s.networkTypeText atCenter:CGPointMake(center.x, center.y - inner * 0.06) maxWidth:inner * 0.9 maxHeight:inner * 0.48 color:wifiColor weight:UIFontWeightHeavy];
+        [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:inner * 0.9 maxHeight:inner * 0.46 color:wifiColor weight:UIFontWeightHeavy];
     }
-
-    // Battery percent / charging time text.
-    NSString *small = nil;
-    if (s.charging && cfg.showChargingTime && s.minutesToFull > 0) {
-        int m = s.minutesToFull;
-        if (m >= 60) small = [NSString stringWithFormat:@"%dh%d", m / 60, m % 60];
-        else small = [NSString stringWithFormat:@"%dm", m];
-    } else if (cfg.showBatteryPercent) {
-        small = [NSString stringWithFormat:@"%d", (int)lround(s.batteryLevel * 100.0)];
-    }
-    if (small.length) {
-        CGFloat pctSize = inner * MAX(0.25, cfg.batteryPercentSize) * 0.42;
-        UIFont *font = [UIFont systemFontOfSize:MAX(5.0, pctSize) weight:UIFontWeightBold];
-        NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
-        ps.alignment = NSTextAlignmentCenter;
-        NSDictionary *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: [tint colorWithAlphaComponent:0.9], NSParagraphStyleAttributeName: ps };
-        CGSize ts = [small sizeWithAttributes:attrs];
-        if (ts.width > inner * 0.95 && ts.width > 0) {
-            font = [UIFont systemFontOfSize:MAX(4.5, pctSize * (inner * 0.95 / ts.width)) weight:UIFontWeightBold];
-            attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: [tint colorWithAlphaComponent:0.9], NSParagraphStyleAttributeName: ps };
-            ts = [small sizeWithAttributes:attrs];
-        }
-        CGFloat gap = MAX(1.5, lineW * 0.7);
-        CGFloat y = center.y - radius - lineW / 2.0 - gap - ts.height / 2.0;
-        [small drawInRect:CGRectMake(center.x - ts.width / 2.0, y - ts.height / 2.0, ts.width, ts.height) withAttributes:attrs];
-    }
+    if (small.length) [small drawInRect:textRect withAttributes:textAttrs];
 }
 
 - (void)layoutSubviews {

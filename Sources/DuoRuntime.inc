@@ -9,6 +9,11 @@ static id DuoValue(id obj, NSString *key) {
     @try { return [obj valueForKey:key]; }
     @catch (__unused NSException *e) { return nil; }
 }
+static int DuoBarsForEntry(id entry) {
+    if (![DuoValue(entry, @"enabled") boolValue]) return 0;
+    NSNumber *bars = DuoValue(entry, @"displayValue") ?: DuoValue(entry, @"integerValue");
+    return MAX(0, MIN(4, bars.intValue));
+}
 static BOOL DuoIsNamed(id object, NSArray<NSString *> *names) {
     if (!object) return NO;
     for (NSString *name in names) {
@@ -105,6 +110,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     if (!DuoValue(data, @"mainBatteryEntry")) data = DuoValue(self.bar, @"currentAggregatedData");
     id battery = DuoValue(data, @"mainBatteryEntry");
     id cell = DuoValue(data, @"cellularEntry");
+    id secondaryCell = DuoValue(data, @"secondaryCellularEntry");
     id wifi = DuoValue(data, @"wifiEntry");
     DuoState *s = self.state;
     NSNumber *capacity = DuoValue(battery, @"capacity");
@@ -115,8 +121,11 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     s.wifiConnected = [DuoValue(wifi, @"enabled") boolValue];
     s.airplaneMode = [DuoValue(DuoValue(data, @"airplaneModeEntry"), @"enabled") boolValue];
     s.vpnConnected = [DuoValue(DuoValue(data, @"vpnEntry"), @"enabled") boolValue];
-    s.signalBars = MAX(0, MIN(4, [DuoValue(cell, @"integerValue") intValue]));
+    s.signalBars = DuoBarsForEntry(cell);
+    s.secondarySignalBars = DuoBarsForEntry(secondaryCell);
+    s.hasSecondaryCellular = [DuoValue(secondaryCell, @"enabled") boolValue] || [DuoValue(secondaryCell, @"type") integerValue] != 0;
     s.noService = ![DuoValue(cell, @"enabled") boolValue];
+    s.secondaryNoService = ![DuoValue(secondaryCell, @"enabled") boolValue];
     s.minutesToFull = 0;
     if ([DuoConfig shared].showChargingTime) {
         CFTypeRef blob = IOPSCopyPowerSourcesInfo();
@@ -149,9 +158,18 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             if (percent && percent.doubleValue > 0) s.batteryLevel = MAX(0, MIN(1, percent.doubleValue));
             s.charging = [DuoValue(bv, @"chargingState") integerValue] != 0;
         } else if (DuoIsCellularItem(item)) {
-            id sv = DuoValue(item, @"signalView");
-            NSNumber *bars = DuoValue(sv, @"numberOfActiveBars");
-            if (bars) s.signalBars = MAX(0, MIN(4, bars.intValue));
+            // Native dual view preserves SIM row order even if data SIM changes.
+            id dual = DuoValue(item, @"dualSignalView");
+            UIView *dualView = [dual isKindOfClass:UIView.class] ? dual : nil;
+            NSNumber *top = DuoValue(DuoValue(dual, @"topSignalView"), @"numberOfActiveBars");
+            NSNumber *bottom = DuoValue(DuoValue(dual, @"bottomSignalView"), @"numberOfActiveBars");
+            if (dualView.superview && top && bottom) {
+                s.hasSecondaryCellular = YES;
+                s.signalBars = MAX(0, MIN(4, top.intValue));
+                s.secondarySignalBars = MAX(0, MIN(4, bottom.intValue));
+                s.noService = s.signalBars == 0;
+                s.secondaryNoService = s.secondarySignalBars == 0;
+            }
             NSString *text = DuoValue(DuoValue(item, @"networkTypeView"), @"text");
             if ([text isKindOfClass:NSString.class] && text.length) s.networkTypeText = text;
             if (!s.networkTypeText.length && [item respondsToSelector:NSSelectorFromString(@"_stringForCellularType:")]) {
@@ -206,8 +224,11 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     [self readState:displays];
     CGFloat side = MIN(46, MAX(14, 24 * MAX(0.5, cfg.indicatorSize)));
     BOOL hasTopText = cfg.showBatteryPercent || (cfg.showChargingTime && self.state.charging && self.state.minutesToFull > 0);
-    CGFloat topInset = hasTopText ? ceil(MAX(5.0, side * MAX(0.25, cfg.batteryPercentSize) * 0.42) * 1.3 + side * 0.14 + 2) : 0;
+    CGFloat topInset = hasTopText ? ceil(MAX(5.0, side * MAX(0.25, cfg.batteryPercentSize) * 0.42) * 0.7 + 1) : 0;
     self.ring.topInset = topInset;
+    CGFloat dotR = MAX(0.85, side * 0.043);
+    CGFloat bottomInset = self.state.hasSecondaryCellular ? ceil(MAX(2.0, dotR * 5.2 - side * 0.14)) : 0.0;
+    self.ring.bottomInset = bottomInset;
     CGRect cluster = CGRectNull;
     for (id display in displays) {
         UIView *view = DuoValue(display, @"view");
@@ -217,9 +238,9 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         cluster = CGRectIsNull(cluster) ? r : CGRectUnion(cluster, r);
     }
     if (!CGRectIsNull(cluster)) {
-        self.ring.bounds = CGRectMake(0, 0, side, side + topInset);
+        self.ring.bounds = CGRectMake(0, 0, side, side + topInset + bottomInset);
         self.ring.center = CGPointMake(CGRectGetMidX(cluster) + cfg.offsetX,
-                                       CGRectGetMidY(cluster) + cfg.offsetY - topInset * 0.5);
+                                       CGRectGetMidY(cluster) + cfg.offsetY + (bottomInset - topInset) * 0.5);
     }
     id attrs = DuoValue(anchor, @"overriddenStyleAttributes") ?: DuoValue(region, @"overriddenStyleAttributes");
     SEL styleSelector = NSSelectorFromString(@"styleAttributesForStyle:");
@@ -228,8 +249,14 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     }
     if (!attrs) attrs = DuoValue(bar, @"styleAttributes");
     UIColor *color = DuoValue(attrs, @"textColor") ?: DuoValue(bar, @"foregroundColor");
-    if (![color isKindOfClass:UIColor.class]) color = self.ring.tintColor;
-    self.state.systemTint = [color resolvedColorWithTraitCollection:bar.traitCollection];
+    if (![color isKindOfClass:UIColor.class]) color = [UIColor.labelColor resolvedColorWithTraitCollection:bar.traitCollection];
+    UIColor *resolved = [color resolvedColorWithTraitCollection:bar.traitCollection];
+    CGFloat red = 0, green = 0, blue = 0, alpha = 1, white = 1;
+    if ([resolved getRed:&red green:&green blue:&blue alpha:&alpha]) white = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+    else [resolved getWhite:&white alpha:&alpha];
+    // Never inherit UIKit's default blue tint; match the native foreground's
+    // light/dark polarity, not interface appearance or accent colour.
+    self.state.systemTint = white >= 0.5 ? UIColor.whiteColor : UIColor.blackColor;
     self.ring.state = self.state;
     self.ring.config = cfg;
     BOOL collapsed = [self collapsed];
@@ -242,6 +269,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         NSUInteger hidden = 0;
         for (UIView *view in self.managedViews) if (view.window && view.alpha < 0.01) hidden++;
         os_log(TweakLog(), "DuoData current=%{public}@ battery=%{public}@ wifi=%{public}@", NSStringFromClass([DuoValue(bar, @"currentData") class]), DuoValue(DuoValue(bar, @"currentData"), @"mainBatteryEntry"), DuoValue(DuoValue(bar, @"currentData"), @"wifiEntry"));
+        os_log(TweakLog(), "DuoSignals dual=%d top=%d bottom=%d monochrome=%d", self.state.hasSecondaryCellular, self.state.signalBars, self.state.secondarySignalBars, !cfg.enableCustomColors);
         os_log(TweakLog(), "DuoAttached host=%{public}@ hidden=%lu collapsed=%d tint=%{public}@ center=(%.1f,%.1f) battery=%.2f wifi=%d", NSStringFromClass(host.class), (unsigned long)hidden, collapsed, self.state.systemTint.description, self.ring.center.x, self.ring.center.y, self.state.batteryLevel, self.state.wifiConnected);
     }
     self.updating = NO;

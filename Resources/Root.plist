@@ -222,9 +222,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>电量文字大小 · 圆环上方数字</string>
+			<string>电量文字大小 · 环顶缺口数字</string>
 			<key>footerText</key>
-			<string>只调整圆环正上方电量数字的字号。向右变大，向左变小；默认 0.8。需开启「显示剩余电量」。</string>
+			<string>只调整嵌在圆环顶部缺口内的电量数字字号，数字上下各一半位于环外、环内。向右变大，向左变小；默认 0.8。需开启「显示剩余电量」。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
