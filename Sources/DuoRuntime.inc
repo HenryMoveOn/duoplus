@@ -391,7 +391,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     if (DuoInControlCenter(host)) {
         if (CACurrentMediaTime() - self.lastLog > 4) {
             self.lastLog = CACurrentMediaTime();
-            os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f)", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height);
+            os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f) ccp=%d ccw=%d", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height, DuoCCControllerPresenting(), DuoCCWindowVisible());
         }
         DuoCCExitStamp = CACurrentMediaTime();
         self.hasCollapseState = NO;
