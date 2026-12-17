@@ -478,7 +478,10 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     if (animate) {
         if (fromCC || (!hadState && collapsed)) self.revealProgress = 1.0;
         [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
-    } else {
+    } else if (!self.animatingReveal) {
+        // A running reveal must be left alone: SpringBoard fires layout/style
+        // updates while it plays, and snapping to the end here would cut the
+        // entrance off before any of it is seen.
         self.revealProgress = targetProgress;
         [self applyRevealProgress];
     }

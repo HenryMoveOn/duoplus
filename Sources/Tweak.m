@@ -396,9 +396,21 @@ static UIColor *DuoDefaultTint(void) {
         CGContextAddRect(ctx, CGRectInset(textRect, -MAX(1.5, ringW * 0.65), -ringW / 2));
         CGContextEOClip(ctx);
     }
-    if (tIcons > 0.01 && !s.airplaneMode) {
+    if (tIcons > 0.01) {
+        CGRect gapRect;
+        if (s.airplaneMode) {
+            // The plane is drawn from an emoji whose glyph box runs taller than
+            // the dot rows, so open a slot that fits it rather than letting the
+            // stroke show through the glyph.
+            CGFloat iconH = MAX(signalRect.size.height, MAX(dotR * 3.0, side * 0.18) * 1.35);
+            CGFloat halfH = iconH * 0.5 + MAX(0.6, lineW * 0.5);
+            CGFloat halfW = signalRect.size.width * 0.5 + MAX(1.0, lineW * 0.6);
+            gapRect = CGRectMake(CGRectGetMidX(signalRect) - halfW, CGRectGetMidY(signalRect) - halfH, halfW * 2.0, halfH * 2.0);
+        } else {
+            gapRect = CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35));
+        }
         CGContextAddRect(ctx, self.bounds);
-        CGContextAddRect(ctx, CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35)));
+        CGContextAddRect(ctx, gapRect);
         CGContextEOClip(ctx);
     }
     if (ringAlpha > 0.01 && span > 0.5) {
