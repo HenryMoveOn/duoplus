@@ -136,7 +136,9 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
 }
 - (CGFloat)nativeAlphaForProgress:(CGFloat)p {
     p = DuoClamp01(p);
-    return DuoSmooth(0.34, 1.0, p);
+    // Fade the native icons out early so the tweak's own simple forms take over
+    // right as the entrance morph starts, with no double-image overlap.
+    return DuoSmooth(0.78, 1.0, p);
 }
 - (void)applyManagedAlphas {
     CGFloat factor = [self nativeAlphaForProgress:self.revealProgress];
