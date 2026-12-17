@@ -35,6 +35,7 @@ extern CFDictionaryRef IOPSGetPowerSourceDescription(CFTypeRef blob, CFTypeRef p
 @interface DuoConfig : NSObject
 @property (nonatomic, assign) BOOL enabled;
 @property (nonatomic, assign) BOOL enableTransitionAnimation;
+@property (nonatomic, assign) CGFloat transitionDuration;
 @property (nonatomic, assign) BOOL showBatteryPercent;
 @property (nonatomic, assign) BOOL showChargingBolt;
 @property (nonatomic, assign) BOOL showChargingTime;
@@ -105,6 +106,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 - (void)reload {
     self.enabled = DuoBool(@"enabled", YES);
     self.enableTransitionAnimation = DuoBool(@"enableTransitionAnimation", YES);
+    self.transitionDuration = DuoFloat(@"transitionDuration", 1.24);
     self.showBatteryPercent = DuoBool(@"showBatteryPercent", YES);
     self.showChargingBolt = DuoBool(@"showChargingBolt", YES);
     self.showChargingTime = DuoBool(@"showChargingTime", NO);

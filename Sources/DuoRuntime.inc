@@ -469,7 +469,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     CGFloat targetProgress = collapsed ? 0.0 : 1.0;
     if (animate) {
         if (fromCC || (!hadState && collapsed)) self.revealProgress = 1.0;
-        [self startRevealTo:targetProgress duration:0.62];
+        [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
     } else {
         self.revealProgress = targetProgress;
         [self applyRevealProgress];
