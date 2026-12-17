@@ -215,19 +215,17 @@ static UIColor *DuoDefaultTint(void) {
 - (void)drawWifiFanCenter:(CGPoint)c maxSide:(CGFloat)side color:(UIColor *)color alpha:(CGFloat)alpha {
     if (alpha <= 0.01) return;
     CGPoint base = CGPointMake(c.x, c.y + side * 0.30);
-    CGFloat r0 = side * 0.14;
-    CGFloat r1 = side * 0.34;
-    CGFloat r2 = side * 0.54;
     UIColor *col = [color colorWithAlphaComponent:alpha];
     [col setStroke];
     [col setFill];
-    for (CGFloat r = r1; r <= r2 + 0.01; r += (r2 - r1)) {
-        UIBezierPath *p = [UIBezierPath bezierPathWithArcCenter:base radius:r startAngle:-135.0 * M_PI / 180.0 endAngle:-45.0 * M_PI / 180.0 clockwise:YES];
-        p.lineWidth = MAX(1.2, side * 0.10);
+    CGFloat radii[3] = {side * 0.27, side * 0.43, side * 0.59};
+    for (int i = 0; i < 3; i++) {
+        UIBezierPath *p = [UIBezierPath bezierPathWithArcCenter:base radius:radii[i] startAngle:-135.0 * M_PI / 180.0 endAngle:-45.0 * M_PI / 180.0 clockwise:YES];
+        p.lineWidth = MAX(1.1, side * 0.095);
         p.lineCapStyle = kCGLineCapRound;
         [p stroke];
     }
-    UIBezierPath *dot = [UIBezierPath bezierPathWithArcCenter:base radius:r0 * 0.55 startAngle:0 endAngle:2 * M_PI clockwise:YES];
+    UIBezierPath *dot = [UIBezierPath bezierPathWithArcCenter:base radius:MAX(0.85, side * 0.075) startAngle:0 endAngle:2 * M_PI clockwise:YES];
     [dot fill];
 }
 
