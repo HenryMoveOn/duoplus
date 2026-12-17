@@ -170,9 +170,12 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     }
     NSTimeInterval t = (CACurrentMediaTime() - self.revealStart) / MAX(0.05, self.revealDuration);
     CGFloat linear = DuoClamp01(t);
-    // Ease-out with a small back overshoot, like a settled spring.
-    CGFloat u = linear - 1.0;
-    CGFloat eased = 1.0 + 2.4 * u * u * u + 1.4 * u * u;
+    // Spread the morph across the whole duration. An ease-out "spring" here
+    // front-loads almost all of the shape change into the first fraction of a
+    // second and then only drifts, so the three beats read as one instant jump
+    // plus a twitch. Smoothstep (slow-in, fast-middle, slow-out) gives every
+    // beat the same share of the timeline, so they are actually seen in order.
+    CGFloat eased = DuoSmooth(0.0, 1.0, linear);
     CGFloat p = self.revealFrom + (self.revealTo - self.revealFrom) * eased;
     self.revealProgress = p;
     [self applyRevealProgress];
@@ -469,19 +472,23 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     BOOL changed = hadState ? (collapsed != self.lastCollapsed) : collapsed;
     BOOL fromCC = self.lastInCC;
     self.lastInCC = NO;
-    if (collapsed && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp || fromCC)) changed = YES;
+    if (collapsed && (!self.animatingReveal) && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp || fromCC)) changed = YES;
     if (DuoCCExitStamp > self.lastCCStamp) self.lastCCStamp = DuoCCExitStamp;
     self.hasCollapseState = YES;
     self.lastCollapsed = collapsed;
     BOOL animate = changed && cfg.enableTransitionAnimation;
     CGFloat targetProgress = collapsed ? 0.0 : 1.0;
-    if (animate) {
+    if (self.animatingReveal) {
+        // A reveal is already playing: leave it running. Only retarget when the
+        // requested end really differs, so the constant stream of layout/style
+        // updates cannot restart it every frame and cut the entrance short.
+        if (fabs(self.revealTo - targetProgress) > 0.001) {
+            [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
+        }
+    } else if (animate) {
         if (fromCC || (!hadState && collapsed)) self.revealProgress = 1.0;
         [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
-    } else if (!self.animatingReveal) {
-        // A running reveal must be left alone: SpringBoard fires layout/style
-        // updates while it plays, and snapping to the end here would cut the
-        // entrance off before any of it is seen.
+    } else {
         self.revealProgress = targetProgress;
         [self applyRevealProgress];
     }
