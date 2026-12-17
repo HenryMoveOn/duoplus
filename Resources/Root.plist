@@ -14,9 +14,9 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>enabled</string>
 			<key>label</key>
@@ -28,7 +28,7 @@
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>enableTransitionAnimation</string>
 			<key>label</key>
@@ -40,7 +40,7 @@
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>showBatteryPercent</string>
 			<key>label</key>
@@ -52,7 +52,7 @@
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>showChargingBolt</string>
 			<key>label</key>
@@ -64,7 +64,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>showChargingTime</string>
 			<key>label</key>
@@ -76,7 +76,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>showVPNColor</string>
 			<key>label</key>
@@ -88,7 +88,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>disableIslandOffset</string>
 			<key>label</key>
@@ -100,7 +100,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>blockStatusBarTapToTop</string>
 			<key>label</key>
@@ -111,6 +111,8 @@
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>参数设置</string>
+			<key>footerText</key>
+			<string>下面的滑条用于微调状态栏指示器的大小、位置和粗细，拖动即可实时预览效果。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -118,15 +120,17 @@
 			<key>default</key>
 			<real>1.2</real>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>indicatorSize</string>
 			<key>label</key>
-			<string>图标缩放</string>
+			<string>指示器大小（整体缩放）</string>
 			<key>min</key>
 			<real>0.6</real>
 			<key>max</key>
 			<real>2.5</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -134,7 +138,7 @@
 			<key>default</key>
 			<real>1.8</real>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>lineWidth</string>
 			<key>label</key>
@@ -143,6 +147,8 @@
 			<real>0.5</real>
 			<key>max</key>
 			<real>4.0</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -150,15 +156,17 @@
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>offsetX</string>
 			<key>label</key>
-			<string>水平偏移</string>
+			<string>水平偏移（左负右正）</string>
 			<key>min</key>
 			<real>-60</real>
 			<key>max</key>
 			<real>60</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -166,15 +174,17 @@
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>offsetY</string>
 			<key>label</key>
-			<string>垂直偏移</string>
+			<string>垂直偏移（上负下正）</string>
 			<key>min</key>
 			<real>-20</real>
 			<key>max</key>
 			<real>20</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -182,15 +192,17 @@
 			<key>default</key>
 			<real>0.8</real>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>batteryPercentSize</string>
 			<key>label</key>
-			<string>电量数字</string>
+			<string>电量百分比文字大小</string>
 			<key>min</key>
 			<real>0.4</real>
 			<key>max</key>
 			<real>1.2</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -204,7 +216,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>enableCustomColors</string>
 			<key>label</key>
@@ -216,7 +228,7 @@
 			<key>default</key>
 			<string></string>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>colorSignal</string>
 			<key>label</key>
@@ -230,7 +242,7 @@
 			<key>default</key>
 			<string></string>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>colorWifi</string>
 			<key>label</key>
@@ -244,7 +256,7 @@
 			<key>default</key>
 			<string></string>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>colorRingProgress</string>
 			<key>label</key>
@@ -258,7 +270,7 @@
 			<key>default</key>
 			<string></string>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>colorRingTrack</string>
 			<key>label</key>
@@ -272,7 +284,7 @@
 			<key>default</key>
 			<string></string>
 			<key>defaults</key>
-			<string>local.apelin.duo</string>
+			<string>com.qweasdhxy.statusplus</string>
 			<key>key</key>
 			<string>colorBolt</string>
 			<key>label</key>

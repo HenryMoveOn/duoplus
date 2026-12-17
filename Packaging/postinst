@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+# roothide 在每个含 Mach-O 的目录放一个 .jbroot 链接；安装工具不会为
+# 包里的 PreferenceBundles 自动补上，这里给本包的面板 bundle 建好。
+BUNDLE="@PREFIX@/Library/PreferenceBundles/DuoStatusPrefs.bundle"
+if [ -d "$BUNDLE" ] && [ ! -e "$BUNDLE/.jbroot" ] && [ ! -L "$BUNDLE/.jbroot" ]; then
+    ln -s / "$BUNDLE/.jbroot"
+fi
+# roothide 用它来给写死路径的二进制打补丁；缺了它 bundle 在 roothide 上可能找不到库。
+PATCH_DYLIB=/usr/lib/DynamicPatches/AutoPatches.dylib
+if [ -x "$BUNDLE/DuoStatusPrefs" ] && [ -e "$PATCH_DYLIB" ] && [ ! -e "$BUNDLE/DuoStatusPrefs.roothidepatch" ]; then
+    ln -sf "$PATCH_DYLIB" "$BUNDLE/DuoStatusPrefs.roothidepatch"
+fi
+exit 0

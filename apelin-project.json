@@ -161,7 +161,7 @@
     ]
   },
   "package": {
-    "id": "local.apelin.duo",
+    "id": "com.qweasdhxy.statusplus",
     "name": "Duo状态栏",
     "version": "0.0.1",
     "description": "状态栏三合一指示器：圆环显示电量，底部圆点显示信号，环内显示 Wi-Fi 或 5G/4G，点按展开系统图标。",
@@ -172,6 +172,9 @@
       "mobilesubstrate",
       "preferenceloader"
     ],
+    "maintainerScripts": {
+      "postinst": "Packaging/postinst"
+    },
     "layout": [
       {
         "path": "/Library/MobileSubstrate/DynamicLibraries/Duo.dylib",

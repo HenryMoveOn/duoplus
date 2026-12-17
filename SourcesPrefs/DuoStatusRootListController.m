@@ -21,7 +21,7 @@
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     [super setPreferenceValue:value specifier:specifier];
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                         CFSTR("local.apelin.duo/changed"),
+                                         CFSTR("com.qweasdhxy.statusplus/changed"),
                                          NULL, NULL, YES);
 }
 

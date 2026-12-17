@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>DuoStatusPrefs</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.apelin.duo.prefs</string>
+	<string>com.qweasdhxy.statusplus.prefs</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

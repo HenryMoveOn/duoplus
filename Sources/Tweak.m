@@ -103,7 +103,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 }
 
 - (void)reload {
-    self.enabled = DuoBool(@"enabled", NO);
+    self.enabled = DuoBool(@"enabled", YES);
     self.enableTransitionAnimation = DuoBool(@"enableTransitionAnimation", YES);
     self.showBatteryPercent = DuoBool(@"showBatteryPercent", YES);
     self.showChargingBolt = DuoBool(@"showChargingBolt", YES);
@@ -140,6 +140,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @property (nonatomic, assign) BOOL noService;
 @property (nonatomic, copy) NSString *networkTypeText;
 @property (nonatomic, assign) int minutesToFull;
+@property (nonatomic, strong) UIColor *systemTint;
 @end
 
 @implementation DuoState
@@ -165,6 +166,26 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 
 static UIColor *DuoDefaultTint(void) {
     return [UIColor colorWithWhite:1.0 alpha:0.95];
+}
+
+// 跟随系统状态栏内容的颜色：浅色背景用深色内容，深色背景用浅色内容，
+// 避免自绘指示器在某些壁纸/页面下看不清。
+static UIColor *DuoTintForScene(UIWindowScene *scene) {
+    UIStatusBarStyle style = UIStatusBarStyleDefault;
+    if (scene && scene.statusBarManager) {
+        style = scene.statusBarManager.statusBarStyle;
+    }
+    if (style == UIStatusBarStyleDarkContent) {
+        return [UIColor colorWithWhite:0.0 alpha:0.92];
+    }
+    if (style == UIStatusBarStyleLightContent) {
+        return [UIColor colorWithWhite:1.0 alpha:0.95];
+    }
+    UIUserInterfaceStyle uiStyle = UIUserInterfaceStyleUnspecified;
+    if (scene) uiStyle = scene.traitCollection.userInterfaceStyle;
+    return (uiStyle == UIUserInterfaceStyleLight)
+        ? [UIColor colorWithWhite:0.0 alpha:0.92]
+        : [UIColor colorWithWhite:1.0 alpha:0.95];
 }
 
 - (void)drawArcCenter:(CGPoint)c radius:(CGFloat)r from:(CGFloat)fromDeg to:(CGFloat)toDeg color:(UIColor *)color width:(CGFloat)w {
@@ -246,7 +267,7 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat radius = side * 0.5 - lineW / 2.0 - side * 0.10;
 
     // Colors.
-    UIColor *tint = DuoDefaultTint();
+    UIColor *tint = s.systemTint ? s.systemTint : DuoDefaultTint();
     UIColor *ringTrack = cfg.enableCustomColors && cfg.customRingTrackColor ? cfg.customRingTrackColor : [tint colorWithAlphaComponent:0.28];
     UIColor *progress;
     if (cfg.enableCustomColors && cfg.customRingProgressColor) {
@@ -547,6 +568,14 @@ static void DuoCollectViews(UIView *view, NSMutableArray *out, int depth) {
         if (v.bounds.size.width > 200 || v.bounds.size.height > 80) continue;
         [self.nativeViews addObject:v];
     }
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (UIView *v in self.nativeViews.allObjects) {
+        [names addObject:NSStringFromClass(v.class)];
+        if (names.count >= 6) break;
+    }
+    os_log(TweakLog(), "DuoScan found=%lu kept=%lu candidates=%lu classes=%{public}@",
+           (unsigned long)found.count, (unsigned long)self.nativeViews.count,
+           (unsigned long)candidates.count, [names componentsJoinedByString:@","]);
 }
 
 - (CGRect)screenRectForView:(UIView *)view {
@@ -855,6 +884,7 @@ static id DuoKVC(id obj, NSString *key) {
         unionRect = CGRectIsNull(unionRect) ? r : CGRectUnion(unionRect, r);
     }
     UIWindowScene *scene = [self activeScene];
+    self.state.systemTint = DuoTintForScene(scene);
     CGRect screen = scene ? scene.coordinateSpace.bounds : UIScreen.mainScreen.bounds;
     CGFloat side = [self designSideForConfig:cfg];
     CGPoint center;
