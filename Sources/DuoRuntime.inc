@@ -74,8 +74,11 @@ static BOOL DuoInControlCenter(UIView *host) {
 @property (nonatomic) NSTimeInterval revealUntil;
 @property (nonatomic) NSTimeInterval lastLog;
 @property (nonatomic) BOOL updating;
+@property (nonatomic) BOOL hasCollapseState;
+@property (nonatomic) BOOL lastCollapsed;
 - (void)update;
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture;
+- (void)applyDisplay:(id)display captureAlpha:(BOOL)capture collapsed:(int)flag animated:(BOOL)animated;
 @end
 
 static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
@@ -97,6 +100,9 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     return [DuoConfig shared].enabled && CACurrentMediaTime() >= self.revealUntil && self.ring.superview;
 }
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture {
+    [self applyDisplay:display captureAlpha:capture collapsed:-1 animated:NO];
+}
+- (void)applyDisplay:(id)display captureAlpha:(BOOL)capture collapsed:(int)flag animated:(BOOL)animated {
     UIView *view = DuoValue(display, @"view");
     if (![view isKindOfClass:UIView.class] || !DuoReplacesItem(DuoValue(display, @"item"))) return;
     NSNumber *original = objc_getAssociatedObject(view, &DuoNativeAlphaKey);
@@ -105,24 +111,80 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         objc_setAssociatedObject(view, &DuoNativeAlphaKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     [self.managedViews addObject:view];
-    CGFloat alpha = [self collapsed] ? 0 : original.doubleValue;
-    if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
+    BOOL hidden = flag >= 0 ? flag != 0 : [self collapsed];
+    CGFloat alpha = hidden ? 0 : original.doubleValue;
+    if (animated && fabs(view.alpha - alpha) > 0.001) {
+        // Native icons collapse toward their centre while the ring springs in,
+        // and bloom back the other way when they return.
+        view.transform = hidden ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.72, 0.72);
+        [UIView animateWithDuration:0.36 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.4
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            view.alpha = alpha;
+            view.transform = hidden ? CGAffineTransformMakeScale(0.72, 0.72) : CGAffineTransformIdentity;
+        } completion:nil];
+    } else {
+        if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
+        if (!hidden && !CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
+    }
+}
+- (void)animateRingEntrance:(BOOL)entering {
+    CALayer *layer = self.ring.layer;
+    [layer removeAnimationForKey:@"duoTransition"];
+    [layer removeAnimationForKey:@"duoFade"];
+    if (entering) {
+        self.ring.alpha = 1;
+        CAKeyframeAnimation *spring = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+        static const CGFloat scales[] = {0.34, 1.16, 0.94, 1.03, 1.0};
+        static const CGFloat spins[] = {-2.1, 0.22, -0.09, 0.03, 0.0};
+        NSMutableArray *values = [NSMutableArray array];
+        for (int i = 0; i < 5; i++) {
+            CATransform3D t = CATransform3DMakeScale(scales[i], scales[i], 1.0);
+            t = CATransform3DRotate(t, spins[i], 0, 0, 1);
+            [values addObject:[NSValue valueWithCATransform3D:t]];
+        }
+        spring.values = values;
+        spring.keyTimes = @[@0.0, @0.40, @0.64, @0.83, @1.0];
+        spring.duration = 0.62;
+        spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [layer addAnimation:spring forKey:@"duoTransition"];
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @0.0;
+        fade.toValue = @1.0;
+        fade.duration = 0.22;
+        [layer addAnimation:fade forKey:@"duoFade"];
+    } else {
+        self.ring.alpha = 0;
+        CAAnimationGroup *group = [CAAnimationGroup animation];
+        CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        scale.fromValue = @1.0;
+        scale.toValue = @0.22;
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        spin.fromValue = @0.0;
+        spin.toValue = @1.7;
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @1.0;
+        fade.toValue = @0.0;
+        group.animations = @[scale, spin, fade];
+        group.duration = 0.26;
+        group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+        [layer addAnimation:group forKey:@"duoTransition"];
+    }
 }
 - (void)restore {
     for (UIView *v in self.managedViews) {
         NSNumber *alpha = objc_getAssociatedObject(v, &DuoNativeAlphaKey);
         if (alpha) v.alpha = alpha.doubleValue;
+        if (!CGAffineTransformIsIdentity(v.transform)) v.transform = CGAffineTransformIdentity;
     }
 }
 - (void)tapped:(UITapGestureRecognizer *)tap {
     if (tap.state != UIGestureRecognizerStateRecognized) return;
     self.revealUntil = CACurrentMediaTime() + 2.0;
-    if ([DuoConfig shared].enableTransitionAnimation) [UIView animateWithDuration:0.18 animations:^{ [self update]; }];
-    else [self update];
+    [self update];
     __weak DuoAttachment *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if ([DuoConfig shared].enableTransitionAnimation) [UIView animateWithDuration:0.18 animations:^{ [weakSelf update]; }];
-        else [weakSelf update];
+        [weakSelf update];
     });
 }
 - (void)readState:(NSArray *)displays {
@@ -206,6 +268,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     DuoConfig *cfg = [DuoConfig shared];
     UIView *bar = self.bar;
     if (!cfg.enabled || !bar.window) {
+        self.hasCollapseState = NO;
         [self restore];
         [self.ring removeFromSuperview];
         self.updating = NO;
@@ -236,6 +299,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             }
             os_log(TweakLog(), "DuoWaiting bar=%{public}@ frame=(%.1f,%.1f,%.1f,%.1f) displays=%lu anchor=%d region=%{public}@ items={%{public}@}", NSStringFromClass(bar.class), bar.frame.origin.x, bar.frame.origin.y, bar.frame.size.width, bar.frame.size.height, (unsigned long)displays.count, anchor != nil, DuoValue(region, @"identifier"), items);
         }
+        self.hasCollapseState = NO;
         [self restore];
         [self.ring removeFromSuperview];
         self.updating = NO;
@@ -248,6 +312,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             self.lastLog = CACurrentMediaTime();
             os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f)", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height);
         }
+        self.hasCollapseState = NO;
         [self restore];
         [self.ring removeFromSuperview];
         self.updating = NO;
@@ -299,9 +364,19 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     self.ring.state = self.state;
     self.ring.config = cfg;
     BOOL collapsed = [self collapsed];
-    self.ring.alpha = collapsed ? 1 : 0;
+    BOOL hadState = self.hasCollapseState;
+    BOOL changed = hadState ? (collapsed != self.lastCollapsed) : collapsed;
+    self.hasCollapseState = YES;
+    self.lastCollapsed = collapsed;
+    BOOL animate = changed && cfg.enableTransitionAnimation;
+    if (animate) {
+        [self animateRingEntrance:collapsed];
+    } else {
+        self.ring.alpha = collapsed ? 1 : 0;
+        if (collapsed) self.ring.transform = CGAffineTransformIdentity;
+    }
     self.ring.accessibilityLabel = [NSString stringWithFormat:@"Duo 电量 %d%%，%@，轻点展开系统状态栏", (int)lround(self.state.batteryLevel * 100), self.state.wifiConnected ? @"Wi-Fi" : self.state.networkTypeText];
-    for (id display in displays) [self applyDisplay:display captureAlpha:NO];
+    for (id display in displays) [self applyDisplay:display captureAlpha:NO collapsed:collapsed ? 1 : 0 animated:animate];
     [self.ring setNeedsDisplay];
     if (CACurrentMediaTime() - self.lastLog > 4) {
         self.lastLog = CACurrentMediaTime();
