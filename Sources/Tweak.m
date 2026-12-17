@@ -144,6 +144,13 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @property (nonatomic, copy) NSString *networkTypeText;
 @property (nonatomic, assign) int minutesToFull;
 @property (nonatomic, strong) UIColor *systemTint;
+// Native targets used by the morphing transition, in DuoRingView coordinates.
+@property (nonatomic, assign) CGRect nativeBatteryRect;
+@property (nonatomic, assign) CGRect nativeSignalRect;
+@property (nonatomic, assign) CGRect nativeSignalTopRect;
+@property (nonatomic, assign) CGRect nativeSignalBottomRect;
+@property (nonatomic, assign) CGRect nativeWifiRect;
+@property (nonatomic, assign) CGRect nativeNetworkRect;
 @end
 
 @implementation DuoState
@@ -156,7 +163,27 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @property (nonatomic, strong) DuoConfig *config;
 @property (nonatomic, assign) CGFloat topInset;
 @property (nonatomic, assign) CGFloat bottomInset;
+@property (nonatomic, assign) CGFloat revealProgress; // 0 = collapsed ring, 1 = native status bar
 @end
+
+static CGFloat DuoClamp01(CGFloat v) {
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+static CGFloat DuoSmooth(CGFloat a, CGFloat b, CGFloat x) {
+    if (b <= a) return x >= b ? 1.0 : 0.0;
+    CGFloat t = DuoClamp01((x - a) / (b - a));
+    return t * t * (3.0 - 2.0 * t);
+}
+static CGFloat DuoLerp(CGFloat a, CGFloat b, CGFloat t) {
+    return a + (b - a) * t;
+}
+static UIColor *DuoColorAlpha(UIColor *color, CGFloat factor) {
+    factor = DuoClamp01(factor);
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    if ([color getRed:&r green:&g blue:&b alpha:&a])
+        return [UIColor colorWithRed:r green:g blue:b alpha:a * factor];
+    return [color colorWithAlphaComponent:factor];
+}
 
 @implementation DuoRingView
 
@@ -289,6 +316,8 @@ static UIColor *DuoDefaultTint(void) {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
+    CGFloat p = DuoClamp01(self.revealProgress);
+    CGFloat morph = p * p * (3.0 - 2.0 * p);
     CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset - self.bottomInset));
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
     CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
@@ -297,6 +326,19 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat lineW = MAX(0.8, cfg.lineWidth * scale * 0.72);
     lineW = MIN(lineW, side * 0.14);
     CGFloat radius = side * 0.5 - lineW / 2.0 - side * 0.10;
+
+    // Morph the ring into the native battery item's spot as revealProgress runs
+    // to 1, while unwinding its arc and fading it into the native icon.
+    CGRect batteryTarget = s.nativeBatteryRect;
+    BOOL hasBatteryTarget = !CGRectIsNull(batteryTarget) && batteryTarget.size.width > 1.0 && batteryTarget.size.height > 1.0;
+    CGPoint batteryCenter = hasBatteryTarget ? CGPointMake(CGRectGetMidX(batteryTarget), CGRectGetMidY(batteryTarget)) : center;
+    CGFloat targetRadius = hasBatteryTarget ? MAX(1.2, MIN(batteryTarget.size.width, batteryTarget.size.height) * 0.30) : MAX(1.0, radius * 0.10);
+    CGPoint ringCenter = CGPointMake(DuoLerp(center.x, batteryCenter.x, morph), DuoLerp(center.y, batteryCenter.y, morph));
+    CGFloat ringRadius = DuoLerp(radius, targetRadius, morph);
+    CGFloat ringW = lineW * DuoLerp(1.0, 0.30, morph);
+    CGFloat ringAlpha = 1.0 - DuoSmooth(0.30, 0.96, p);
+    CGFloat span = 360.0 * (1.0 - DuoSmooth(0.02, 0.90, p));
+    CGFloat rotationDeg = -360.0 * morph;
 
     // Colors.
     UIColor *tint = s.systemTint ? s.systemTint : DuoDefaultTint();
@@ -308,7 +350,7 @@ static UIColor *DuoDefaultTint(void) {
 
     // The number straddles the top rim. Cut the stroke away instead of painting
     // an opaque background over it: this stays correct on translucent backdrops.
-    CGFloat inner = MAX(4, radius * 2.0 - lineW * 1.8);
+    CGFloat inner = MAX(4.0, ringRadius * 2.0 - ringW * 1.8);
     NSString *small = nil;
     if (s.charging && cfg.showChargingTime && s.minutesToFull > 0) {
         int m = s.minutesToFull;
@@ -316,19 +358,21 @@ static UIColor *DuoDefaultTint(void) {
     } else if (cfg.showBatteryPercent) {
         small = [NSString stringWithFormat:@"%d", (int)lround(s.batteryLevel * 100.0)];
     }
+    CGFloat textAlpha = 1.0 - DuoSmooth(0.0, 0.45, p);
     CGRect textRect = CGRectZero;
     NSDictionary *textAttrs = nil;
     if (small.length) {
-        CGFloat fontSize = MAX(5.0, inner * MAX(0.25, cfg.batteryPercentSize) * 0.42);
+        CGFloat fontSize = MAX(3.5, inner * MAX(0.25, cfg.batteryPercentSize) * 0.42 * (1.0 - 0.45 * morph));
         UIFont *font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
-        textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:tint};
+        UIColor *textColor = DuoColorAlpha(tint, textAlpha);
+        textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:textColor};
         CGSize size = [small sizeWithAttributes:textAttrs];
         if (size.width > inner * 0.95) {
-            font = [UIFont systemFontOfSize:MAX(4.5, fontSize * inner * 0.95 / size.width) weight:UIFontWeightBold];
-            textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:tint};
+            font = [UIFont systemFontOfSize:MAX(3.0, fontSize * inner * 0.95 / size.width) weight:UIFontWeightBold];
+            textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:textColor};
             size = [small sizeWithAttributes:textAttrs];
         }
-        textRect = CGRectMake(center.x - size.width / 2, center.y - radius - size.height / 2, size.width, size.height);
+        textRect = CGRectMake(ringCenter.x - size.width / 2, ringCenter.y - ringRadius - size.height / 2, size.width, size.height);
     }
     // Center the entire SIM block on the bottom stroke, just as the percentage
     // is centered on the top stroke. Clip a transparent opening around both rows.
@@ -339,58 +383,90 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat dotsY = center.y + radius - MAX(0.8, side * 0.045) - 1.0 - (rows - 1) * rowSpacing / 2.0;
     CGRect signalRect = CGRectMake(center.x - 1.5 * gap - dotR, dotsY - dotR,
                                    3 * gap + 2 * dotR, (rows - 1) * rowSpacing + 2 * dotR);
+    CGFloat dotsAlpha = 1.0 - DuoSmooth(0.52, 0.98, p);
     CGContextSaveGState(ctx);
-    if (small.length) {
+    if (small.length && textAlpha > 0.01) {
         CGContextAddRect(ctx, self.bounds);
-        CGContextAddRect(ctx, CGRectInset(textRect, -MAX(1.5, lineW * 0.65), -lineW / 2));
+        CGContextAddRect(ctx, CGRectInset(textRect, -MAX(1.5, ringW * 0.65), -ringW / 2));
         CGContextEOClip(ctx);
     }
-    CGContextAddRect(ctx, self.bounds);
-    CGContextAddRect(ctx, CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35)));
-    CGContextEOClip(ctx);
-    [self drawArcCenter:center radius:radius from:-90.0 to:270.0 color:ringTrack width:lineW];
-
-    // Battery progress ring (starting at top, clockwise).
-    CGFloat progressFraction = MAX(0.0, MIN(1.0, s.batteryLevel));
-    if (s.charging && progressFraction <= 0.0) progressFraction = 0.01;
-    if (progressFraction > 0.0) {
-        [self drawArcCenter:center radius:radius from:-90.0 to:-90.0 + 360.0 * progressFraction color:progress width:lineW];
+    if (dotsAlpha > 0.01) {
+        CGContextAddRect(ctx, self.bounds);
+        CGContextAddRect(ctx, CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35)));
+        CGContextEOClip(ctx);
     }
-
+    if (ringAlpha > 0.01 && span > 0.5) {
+        CGFloat startDeg = -90.0 + rotationDeg;
+        CGFloat endDeg = startDeg + span;
+        [self drawArcCenter:ringCenter radius:ringRadius from:startDeg to:endDeg color:DuoColorAlpha(ringTrack, ringAlpha) width:ringW];
+        // Battery progress ring (starting at top, clockwise).
+        CGFloat progressFraction = MAX(0.0, MIN(1.0, s.batteryLevel));
+        if (s.charging && progressFraction <= 0.0) progressFraction = 0.01;
+        if (progressFraction > 0.0) {
+            [self drawArcCenter:ringCenter radius:ringRadius from:startDeg to:startDeg + span * progressFraction color:DuoColorAlpha(progress, ringAlpha) width:ringW];
+        }
+    }
     CGContextRestoreGState(ctx);
 
     // One row per SIM, in the same top/bottom order as the native dual signal.
-    for (int row = 0; row < rows; row++) {
-        BOOL noService = row == 0 ? s.noService : s.secondaryNoService;
-        int bars = row == 0 ? s.signalBars : s.secondarySignalBars;
-        int lit = s.airplaneMode || noService ? 0 : MAX(0, MIN(4, bars));
-        for (int i = 0; i < 4; i++) {
-            CGPoint point = CGPointMake(center.x + (i - 1.5) * gap, dotsY + row * dotR * 2.8);
-            UIBezierPath *dot = [UIBezierPath bezierPathWithArcCenter:point radius:dotR startAngle:0 endAngle:2 * M_PI clockwise:YES];
-            UIColor *color = i < lit ? signalColor : [tint colorWithAlphaComponent:0.25];
-            [color setFill];
-            [dot fill];
+    // During the transition each dot travels to its native signal bar position.
+    if (dotsAlpha > 0.005) {
+        CGFloat q = 1.0 - DuoSmooth(0.0, 0.94, p);
+        for (int row = 0; row < rows; row++) {
+            BOOL noService = row == 0 ? s.noService : s.secondaryNoService;
+            int bars = row == 0 ? s.signalBars : s.secondarySignalBars;
+            int lit = s.airplaneMode || noService ? 0 : MAX(0, MIN(4, bars));
+            CGRect rowRect = row == 0 ? s.nativeSignalTopRect : s.nativeSignalBottomRect;
+            if (CGRectIsNull(rowRect) || rowRect.size.width < 1.0 || rowRect.size.height < 1.0) rowRect = s.nativeSignalRect;
+            BOOL hasTarget = !CGRectIsNull(rowRect) && rowRect.size.width > 0.5 && rowRect.size.height > 0.5;
+            CGFloat targetDotR = hasTarget ? MAX(0.55, MIN(dotR, rowRect.size.height * 0.22)) : dotR;
+            for (int i = 0; i < 4; i++) {
+                CGPoint point = CGPointMake(center.x + (i - 1.5) * gap, dotsY + row * dotR * 2.8);
+                CGFloat rNow = dotR;
+                if (hasTarget) {
+                    CGFloat tx = CGRectGetMinX(rowRect) + CGRectGetWidth(rowRect) * (i + 0.5) / 4.0;
+                    CGFloat ty = CGRectGetMidY(rowRect);
+                    point = CGPointMake(DuoLerp(tx, point.x, q), DuoLerp(ty, point.y, q));
+                    rNow = DuoLerp(targetDotR, dotR, q);
+                }
+                UIBezierPath *dot = [UIBezierPath bezierPathWithArcCenter:point radius:rNow startAngle:0 endAngle:2 * M_PI clockwise:YES];
+                UIColor *color = i < lit ? DuoColorAlpha(signalColor, dotsAlpha) : DuoColorAlpha(tint, dotsAlpha * 0.25);
+                [color setFill];
+                [dot fill];
+            }
         }
     }
 
     // Center the network content on the circle, independently of rim labels.
-    CGPoint symbolCenter = center;
+    // It slides into the native Wi-Fi / network-type item during reveal.
+    CGRect symbolTarget = CGRectNull;
+    if (s.charging && cfg.showChargingBolt) symbolTarget = batteryTarget;
+    else if (s.wifiConnected) symbolTarget = s.nativeWifiRect;
+    else if (s.networkTypeText.length) symbolTarget = s.nativeNetworkRect;
+    if (CGRectIsNull(symbolTarget) || symbolTarget.size.width < 0.5 || symbolTarget.size.height < 0.5) symbolTarget = s.nativeNetworkRect;
+    BOOL hasSymbolTarget = !CGRectIsNull(symbolTarget) && symbolTarget.size.width > 0.5 && symbolTarget.size.height > 0.5;
+    CGPoint symTargetCenter = hasSymbolTarget ? CGPointMake(CGRectGetMidX(symbolTarget), CGRectGetMidY(symbolTarget)) : center;
+    CGPoint symbolCenter = CGPointMake(DuoLerp(center.x, symTargetCenter.x, morph), DuoLerp(center.y, symTargetCenter.y, morph));
+    CGFloat symAlpha = 1.0 - DuoSmooth(0.32, 0.98, p);
+    CGFloat symInner = MAX(2.0, inner * (1.0 - 0.45 * morph));
 
-    if (s.charging && cfg.showChargingBolt) {
-        [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - inner * 0.12) side:inner * 0.52 color:boltColor];
-        if (s.wifiConnected) {
-            [self drawWifiFanCenter:CGPointMake(symbolCenter.x, symbolCenter.y + inner * 0.23) maxSide:inner * 0.30 color:wifiColor alpha:0.95];
+    if (symAlpha > 0.005) {
+        if (s.charging && cfg.showChargingBolt) {
+            [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - symInner * 0.12) side:symInner * 0.52 color:DuoColorAlpha(boltColor, symAlpha)];
+            if (s.wifiConnected) {
+                [self drawWifiFanCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.23) maxSide:symInner * 0.30 color:wifiColor alpha:0.95 * symAlpha];
+            } else if (s.networkTypeText.length) {
+                [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.24) maxWidth:symInner * 0.9 maxHeight:symInner * 0.28 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
+            }
+        } else if (s.airplaneMode) {
+            [self drawText:@"✈" atCenter:symbolCenter maxWidth:symInner * 0.85 maxHeight:symInner * 0.5 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightSemibold];
+        } else if (s.wifiConnected) {
+            [self drawWifiFanCenter:symbolCenter maxSide:symInner * 0.64 color:wifiColor alpha:0.95 * symAlpha];
         } else if (s.networkTypeText.length) {
-            [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + inner * 0.24) maxWidth:inner * 0.9 maxHeight:inner * 0.28 color:wifiColor weight:UIFontWeightHeavy];
+            [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:symInner * 0.9 maxHeight:symInner * 0.46 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
         }
-    } else if (s.airplaneMode) {
-        [self drawText:@"✈" atCenter:symbolCenter maxWidth:inner * 0.85 maxHeight:inner * 0.5 color:wifiColor weight:UIFontWeightSemibold];
-    } else if (s.wifiConnected) {
-        [self drawWifiFanCenter:symbolCenter maxSide:inner * 0.64 color:wifiColor alpha:0.95];
-    } else if (s.networkTypeText.length) {
-        [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:inner * 0.9 maxHeight:inner * 0.46 color:wifiColor weight:UIFontWeightHeavy];
     }
-    if (small.length) [small drawInRect:textRect withAttributes:textAttrs];
+    if (small.length && textAlpha > 0.005) [small drawInRect:textRect withAttributes:textAttrs];
 }
 
 - (void)layoutSubviews {

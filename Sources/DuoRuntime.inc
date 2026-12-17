@@ -93,9 +93,18 @@ static NSTimeInterval DuoCCExitStamp;
 @property (nonatomic) BOOL hasCollapseState;
 @property (nonatomic) BOOL lastCollapsed;
 @property (nonatomic) NSTimeInterval lastCCStamp;
+@property (nonatomic) BOOL lastInCC;
+@property (nonatomic) CGFloat revealProgress;
+@property (nonatomic) BOOL animatingReveal;
+@property (nonatomic) NSTimeInterval revealStart;
+@property (nonatomic) NSTimeInterval revealDuration;
+@property (nonatomic) CGFloat revealFrom;
+@property (nonatomic) CGFloat revealTo;
+@property (nonatomic, strong) CADisplayLink *displayLink;
 - (void)update;
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture;
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture collapsed:(int)flag animated:(BOOL)animated;
+- (void)captureNativeRects:(NSArray *)displays;
 @end
 
 static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
@@ -119,7 +128,72 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture {
     [self applyDisplay:display captureAlpha:capture collapsed:-1 animated:NO];
 }
+- (CGFloat)nativeAlphaForProgress:(CGFloat)p {
+    p = DuoClamp01(p);
+    return DuoSmooth(0.34, 1.0, p);
+}
+- (void)applyManagedAlphas {
+    CGFloat factor = [self nativeAlphaForProgress:self.revealProgress];
+    for (UIView *view in self.managedViews) {
+        NSNumber *original = objc_getAssociatedObject(view, &DuoNativeAlphaKey);
+        if (original) {
+            CGFloat alpha = original.doubleValue * factor;
+            if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
+        }
+        [view.layer removeAnimationForKey:@"duoIcon"];
+        if (!CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
+    }
+}
+- (void)applyRevealProgress {
+    CGFloat p = DuoClamp01(self.revealProgress);
+    // Let the value overshoot a little so the spring settles, but drawing and
+    // native alpha always see a clamped progress.
+    self.ring.revealProgress = p;
+    self.ring.alpha = p < 0.999 ? 1.0 : 0.0;
+    self.ring.userInteractionEnabled = p < 0.5;
+    [self.ring setNeedsDisplay];
+    [self applyManagedAlphas];
+}
+- (void)stepReveal:(CADisplayLink *)link {
+    if (!self.animatingReveal) {
+        [link invalidate];
+        self.displayLink = nil;
+        return;
+    }
+    NSTimeInterval t = (CACurrentMediaTime() - self.revealStart) / MAX(0.05, self.revealDuration);
+    CGFloat linear = DuoClamp01(t);
+    // Ease-out with a small back overshoot, like a settled spring.
+    CGFloat u = linear - 1.0;
+    CGFloat eased = 1.0 + 2.4 * u * u * u + 1.4 * u * u;
+    CGFloat p = self.revealFrom + (self.revealTo - self.revealFrom) * eased;
+    self.revealProgress = p;
+    [self applyRevealProgress];
+    if (t >= 1.0) {
+        self.animatingReveal = NO;
+        self.revealProgress = self.revealTo;
+        [self applyRevealProgress];
+        [self.displayLink invalidate];
+        self.displayLink = nil;
+    }
+}
+- (void)startRevealTo:(CGFloat)target duration:(NSTimeInterval)duration {
+    target = DuoClamp01(target);
+    self.revealFrom = self.revealProgress;
+    self.revealTo = target;
+    self.revealStart = CACurrentMediaTime();
+    self.revealDuration = MAX(0.05, duration);
+    self.animatingReveal = YES;
+    self.ring.alpha = 1.0;
+    if (!self.displayLink) {
+        self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(stepReveal:)];
+        self.displayLink.preferredFramesPerSecond = 60;
+        [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+    [self stepReveal:self.displayLink];
+}
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture collapsed:(int)flag animated:(BOOL)animated {
+    (void)flag;
+    (void)animated;
     UIView *view = DuoValue(display, @"view");
     if (![view isKindOfClass:UIView.class] || !DuoReplacesItem(DuoValue(display, @"item"))) return;
     NSNumber *original = objc_getAssociatedObject(view, &DuoNativeAlphaKey);
@@ -128,103 +202,56 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         objc_setAssociatedObject(view, &DuoNativeAlphaKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     [self.managedViews addObject:view];
-    BOOL hidden = flag >= 0 ? flag != 0 : [self collapsed];
-    CGFloat alpha = hidden ? 0 : original.doubleValue;
-    if (animated && fabs(view.alpha - alpha) > 0.001) {
-        CALayer *layer = view.layer;
-        [layer removeAnimationForKey:@"duoIcon"];
-        CGPoint ringPoint = view.center;
-        if (self.ring.superview && view.superview) ringPoint = [self.ring.superview convertPoint:self.ring.center toView:view.superview];
-        CGFloat dx = (ringPoint.x - view.center.x) * 0.62;
-        CGFloat dy = (ringPoint.y - view.center.y) * 0.62;
-        if (hidden) {
-            // Old native icons stream into the ring's centre as it spins up.
-            view.alpha = 0;
-            CATransform3D to = CATransform3DConcat(CATransform3DMakeTranslation(dx, dy, 0), CATransform3DMakeScale(0.22, 0.22, 1));
-            CABasicAnimation *flight = [CABasicAnimation animationWithKeyPath:@"transform"];
-            flight.fromValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
-            flight.toValue = [NSValue valueWithCATransform3D:to];
-            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-            fade.fromValue = @1.0;
-            fade.toValue = @0.0;
-            CAAnimationGroup *group = [CAAnimationGroup animation];
-            group.animations = @[flight, fade];
-            group.duration = 0.56;
-            group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
-            [layer addAnimation:group forKey:@"duoIcon"];
-        } else {
-            // Native icons bloom out of the ring back to their own spots.
-            view.alpha = alpha;
-            CATransform3D from = CATransform3DConcat(CATransform3DMakeTranslation(dx, dy, 0), CATransform3DMakeScale(0.22, 0.22, 1));
-            CASpringAnimation *flight = [CASpringAnimation animationWithKeyPath:@"transform"];
-            flight.fromValue = [NSValue valueWithCATransform3D:from];
-            flight.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
-            flight.damping = 12.0;
-            flight.stiffness = 190.0;
-            flight.mass = 1.0;
-            flight.initialVelocity = 0.0;
-            flight.duration = flight.settlingDuration;
-            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-            fade.fromValue = @0.0;
-            fade.toValue = @(alpha);
-            fade.duration = 0.4;
-            CAAnimationGroup *group = [CAAnimationGroup animation];
-            group.animations = @[flight, fade];
-            group.duration = flight.settlingDuration;
-            [layer addAnimation:group forKey:@"duoIcon"];
-        }
-    } else {
-        if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
-        if (!CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
-    }
+    CGFloat factor = [self nativeAlphaForProgress:self.revealProgress];
+    CGFloat alpha = original.doubleValue * factor;
+    [view.layer removeAnimationForKey:@"duoIcon"];
+    if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
+    if (!CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
 }
-- (void)animateRingEntrance:(BOOL)entering {
-    CALayer *layer = self.ring.layer;
-    [layer removeAnimationForKey:@"duoTransition"];
-    [layer removeAnimationForKey:@"duoFade"];
-    if (entering) {
-        self.ring.alpha = 1;
-        // Slow spin-up: the ring swings in from a rotated, shrunken arc
-        // while the sweep layer draws the full circle.
-        CAKeyframeAnimation *spring = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
-        static const CGFloat scales[] = {0.46, 0.86, 1.06, 0.97, 1.0};
-        static const CGFloat spins[] = {-2.8, -0.9, 0.12, -0.04, 0.0};
-        NSMutableArray *values = [NSMutableArray array];
-        for (int i = 0; i < 5; i++) {
-            CATransform3D t = CATransform3DMakeScale(scales[i], scales[i], 1.0);
-            t = CATransform3DRotate(t, spins[i], 0, 0, 1);
-            [values addObject:[NSValue valueWithCATransform3D:t]];
+- (void)captureNativeRects:(NSArray *)displays {
+    DuoState *s = self.state;
+    s.nativeBatteryRect = CGRectNull;
+    s.nativeSignalRect = CGRectNull;
+    s.nativeSignalTopRect = CGRectNull;
+    s.nativeSignalBottomRect = CGRectNull;
+    s.nativeWifiRect = CGRectNull;
+    s.nativeNetworkRect = CGRectNull;
+    UIView *ring = self.ring;
+    if (!ring) return;
+    for (id display in displays) {
+        if (![DuoValue(display, @"enabled") boolValue]) continue;
+        UIView *view = DuoValue(display, @"view");
+        if (![view isKindOfClass:UIView.class] || !view.superview || view.hidden || view.bounds.size.width < 1.0) continue;
+        id item = DuoValue(display, @"item");
+        CGRect r = [view convertRect:view.bounds toView:ring];
+        if (DuoIsBatteryItem(item)) {
+            s.nativeBatteryRect = r;
+        } else if (DuoIsCellularItem(item)) {
+            UIView *dual = DuoValue(item, @"dualSignalView");
+            if ([dual isKindOfClass:UIView.class] && dual.superview) {
+                UIView *top = DuoValue(dual, @"topSignalView");
+                UIView *bottom = DuoValue(dual, @"bottomSignalView");
+                if ([top isKindOfClass:UIView.class] && top.superview) s.nativeSignalTopRect = [top convertRect:top.bounds toView:ring];
+                if ([bottom isKindOfClass:UIView.class] && bottom.superview) s.nativeSignalBottomRect = [bottom convertRect:bottom.bounds toView:ring];
+                s.nativeSignalRect = [dual convertRect:dual.bounds toView:ring];
+            } else {
+                UIView *sig = DuoValue(item, @"signalView");
+                s.nativeSignalRect = [sig isKindOfClass:UIView.class] ? [sig convertRect:sig.bounds toView:ring] : r;
+                s.nativeSignalTopRect = s.nativeSignalRect;
+            }
+            UIView *net = DuoValue(item, @"networkTypeView");
+            if ([net isKindOfClass:UIView.class] && net.superview && !net.hidden && net.bounds.size.width > 0.5)
+                s.nativeNetworkRect = [net convertRect:net.bounds toView:ring];
+        } else if (DuoIsWifiItem(item)) {
+            UIView *sig = DuoValue(item, @"signalView");
+            s.nativeWifiRect = [sig isKindOfClass:UIView.class] && sig.superview ? [sig convertRect:sig.bounds toView:ring] : r;
         }
-        spring.values = values;
-        spring.keyTimes = @[@0.0, @0.42, @0.70, @0.88, @1.0];
-        spring.duration = 0.95;
-        spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [layer addAnimation:spring forKey:@"duoTransition"];
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @0.0;
-        fade.toValue = @1.0;
-        fade.duration = 0.32;
-        [layer addAnimation:fade forKey:@"duoFade"];
-        [self.ring playFormationSweep];
-    } else {
-        self.ring.alpha = 0;
-        CAAnimationGroup *group = [CAAnimationGroup animation];
-        CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-        scale.fromValue = @1.0;
-        scale.toValue = @0.18;
-        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-        spin.fromValue = @0.0;
-        spin.toValue = @2.4;
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @1.0;
-        fade.toValue = @0.0;
-        group.animations = @[scale, spin, fade];
-        group.duration = 0.42;
-        group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
-        [layer addAnimation:group forKey:@"duoTransition"];
     }
 }
 - (void)restore {
+    self.animatingReveal = NO;
+    [self.displayLink invalidate];
+    self.displayLink = nil;
     for (UIView *v in self.managedViews) {
         NSNumber *alpha = objc_getAssociatedObject(v, &DuoNativeAlphaKey);
         if (alpha) v.alpha = alpha.doubleValue;
@@ -368,7 +395,17 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         }
         DuoCCExitStamp = CACurrentMediaTime();
         self.hasCollapseState = NO;
+        self.lastInCC = YES;
         [self restore];
+        // Native icons are on screen in Control Center: hold the morph at its
+        // revealed end so the first update after dismissal starts from there.
+        self.revealProgress = 1.0;
+        if (self.ring) {
+            self.ring.revealProgress = 1.0;
+            self.ring.alpha = 0;
+            self.ring.userInteractionEnabled = NO;
+        }
+        [self applyManagedAlphas];
         [self.ring removeFromSuperview];
         self.updating = NO;
         return;
@@ -418,19 +455,24 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     self.state.systemTint = white >= 0.5 ? UIColor.whiteColor : UIColor.blackColor;
     self.ring.state = self.state;
     self.ring.config = cfg;
+    [self captureNativeRects:displays];
     BOOL collapsed = [self collapsed];
     BOOL hadState = self.hasCollapseState;
     BOOL changed = hadState ? (collapsed != self.lastCollapsed) : collapsed;
-    if (collapsed && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp)) changed = YES;
+    BOOL fromCC = self.lastInCC;
+    self.lastInCC = NO;
+    if (collapsed && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp || fromCC)) changed = YES;
     if (DuoCCExitStamp > self.lastCCStamp) self.lastCCStamp = DuoCCExitStamp;
     self.hasCollapseState = YES;
     self.lastCollapsed = collapsed;
     BOOL animate = changed && cfg.enableTransitionAnimation;
+    CGFloat targetProgress = collapsed ? 0.0 : 1.0;
     if (animate) {
-        [self animateRingEntrance:collapsed];
+        if (fromCC || (!hadState && collapsed)) self.revealProgress = 1.0;
+        [self startRevealTo:targetProgress duration:0.62];
     } else {
-        self.ring.alpha = collapsed ? 1 : 0;
-        if (collapsed) self.ring.transform = CGAffineTransformIdentity;
+        self.revealProgress = targetProgress;
+        [self applyRevealProgress];
     }
     self.ring.accessibilityLabel = [NSString stringWithFormat:@"Duo 电量 %d%%，%@，轻点展开系统状态栏", (int)lround(self.state.batteryLevel * 100), self.state.wifiConnected ? @"Wi-Fi" : self.state.networkTypeText];
     for (id display in displays) [self applyDisplay:display captureAlpha:NO collapsed:collapsed ? 1 : 0 animated:animate];
