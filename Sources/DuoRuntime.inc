@@ -46,6 +46,29 @@ static NSArray *DuoDisplayItems(UIView *bar) {
     return result;
 }
 
+static BOOL DuoCCControllerPresenting(void) {
+    Class cc = NSClassFromString(@"SBControlCenterController");
+    if (!cc) return NO;
+    id shared = nil;
+    SEL sharedSel = NSSelectorFromString(@"sharedInstance");
+    if ([cc respondsToSelector:sharedSel]) shared = ((id (*)(id, SEL))objc_msgSend)(cc, sharedSel);
+    for (NSString *name in @[@"isPresenting", @"_isPresenting", @"isPresented", @"_isPresented"]) {
+        SEL s = NSSelectorFromString(name);
+        if (shared && [shared respondsToSelector:s] && ((BOOL (*)(id, SEL))objc_msgSend)(shared, s)) return YES;
+    }
+    return NO;
+}
+static BOOL DuoCCWindowVisible(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            if (w.isHidden || w.alpha < 0.05 || !w.windowScene) continue;
+            if (w.bounds.size.width < 200 || w.bounds.size.height < 200) continue;
+            if ([NSStringFromClass(w.class) rangeOfString:@"ControlCenter" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+        }
+    }
+    return NO;
+}
 static BOOL DuoInControlCenter(UIView *host) {
     UIWindow *win = host.window;
     NSString *wn = win ? NSStringFromClass(win.class) : @"";
@@ -53,19 +76,12 @@ static BOOL DuoInControlCenter(UIView *host) {
     for (UIView *v = host; v; v = v.superview) {
         if ([NSStringFromClass(v.class) rangeOfString:@"ControlCenter" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
     }
-    Class cc = NSClassFromString(@"SBControlCenterController");
-    if (cc) {
-        id shared = nil;
-        SEL sharedSel = NSSelectorFromString(@"sharedInstance");
-        if ([cc respondsToSelector:sharedSel]) shared = ((id (*)(id, SEL))objc_msgSend)(cc, sharedSel);
-        for (NSString *name in @[@"isPresenting", @"_isPresenting", @"isPresented", @"_isPresented"]) {
-            SEL s = NSSelectorFromString(name);
-            if (shared && [shared respondsToSelector:s] && ((BOOL (*)(id, SEL))objc_msgSend)(shared, s)) return YES;
-        }
-    }
+    if (DuoCCControllerPresenting()) return YES;
+    if (DuoCCWindowVisible()) return YES;
     if (host.frame.size.height > 66.0) return YES;
     return NO;
 }
+static NSTimeInterval DuoCCExitStamp;
 @interface DuoAttachment : NSObject
 @property (nonatomic, weak) UIView *bar;
 @property (nonatomic, strong) DuoRingView *ring;
@@ -76,6 +92,7 @@ static BOOL DuoInControlCenter(UIView *host) {
 @property (nonatomic) BOOL updating;
 @property (nonatomic) BOOL hasCollapseState;
 @property (nonatomic) BOOL lastCollapsed;
+@property (nonatomic) NSTimeInterval lastCCStamp;
 - (void)update;
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture;
 - (void)applyDisplay:(id)display captureAlpha:(BOOL)capture collapsed:(int)flag animated:(BOOL)animated;
@@ -114,18 +131,51 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     BOOL hidden = flag >= 0 ? flag != 0 : [self collapsed];
     CGFloat alpha = hidden ? 0 : original.doubleValue;
     if (animated && fabs(view.alpha - alpha) > 0.001) {
-        // Native icons collapse toward their centre while the ring springs in,
-        // and bloom back the other way when they return.
-        view.transform = hidden ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.72, 0.72);
-        [UIView animateWithDuration:0.36 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.4
-                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
+        CALayer *layer = view.layer;
+        [layer removeAnimationForKey:@"duoIcon"];
+        CGPoint ringPoint = view.center;
+        if (self.ring.superview && view.superview) ringPoint = [self.ring.superview convertPoint:self.ring.center toView:view.superview];
+        CGFloat dx = (ringPoint.x - view.center.x) * 0.62;
+        CGFloat dy = (ringPoint.y - view.center.y) * 0.62;
+        if (hidden) {
+            // Old native icons stream into the ring's centre as it spins up.
+            view.alpha = 0;
+            CATransform3D to = CATransform3DConcat(CATransform3DMakeTranslation(dx, dy, 0), CATransform3DMakeScale(0.22, 0.22, 1));
+            CABasicAnimation *flight = [CABasicAnimation animationWithKeyPath:@"transform"];
+            flight.fromValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+            flight.toValue = [NSValue valueWithCATransform3D:to];
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @1.0;
+            fade.toValue = @0.0;
+            CAAnimationGroup *group = [CAAnimationGroup animation];
+            group.animations = @[flight, fade];
+            group.duration = 0.56;
+            group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+            [layer addAnimation:group forKey:@"duoIcon"];
+        } else {
+            // Native icons bloom out of the ring back to their own spots.
             view.alpha = alpha;
-            view.transform = hidden ? CGAffineTransformMakeScale(0.72, 0.72) : CGAffineTransformIdentity;
-        } completion:nil];
+            CATransform3D from = CATransform3DConcat(CATransform3DMakeTranslation(dx, dy, 0), CATransform3DMakeScale(0.22, 0.22, 1));
+            CASpringAnimation *flight = [CASpringAnimation animationWithKeyPath:@"transform"];
+            flight.fromValue = [NSValue valueWithCATransform3D:from];
+            flight.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+            flight.damping = 12.0;
+            flight.stiffness = 190.0;
+            flight.mass = 1.0;
+            flight.initialVelocity = 0.0;
+            flight.duration = flight.settlingDuration;
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @0.0;
+            fade.toValue = @(alpha);
+            fade.duration = 0.4;
+            CAAnimationGroup *group = [CAAnimationGroup animation];
+            group.animations = @[flight, fade];
+            group.duration = flight.settlingDuration;
+            [layer addAnimation:group forKey:@"duoIcon"];
+        }
     } else {
         if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
-        if (!hidden && !CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
+        if (!CGAffineTransformIsIdentity(view.transform)) view.transform = CGAffineTransformIdentity;
     }
 }
 - (void)animateRingEntrance:(BOOL)entering {
@@ -134,9 +184,11 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     [layer removeAnimationForKey:@"duoFade"];
     if (entering) {
         self.ring.alpha = 1;
+        // Slow spin-up: the ring swings in from a rotated, shrunken arc
+        // while the sweep layer draws the full circle.
         CAKeyframeAnimation *spring = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
-        static const CGFloat scales[] = {0.34, 1.16, 0.94, 1.03, 1.0};
-        static const CGFloat spins[] = {-2.1, 0.22, -0.09, 0.03, 0.0};
+        static const CGFloat scales[] = {0.46, 0.86, 1.06, 0.97, 1.0};
+        static const CGFloat spins[] = {-2.8, -0.9, 0.12, -0.04, 0.0};
         NSMutableArray *values = [NSMutableArray array];
         for (int i = 0; i < 5; i++) {
             CATransform3D t = CATransform3DMakeScale(scales[i], scales[i], 1.0);
@@ -144,29 +196,30 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             [values addObject:[NSValue valueWithCATransform3D:t]];
         }
         spring.values = values;
-        spring.keyTimes = @[@0.0, @0.40, @0.64, @0.83, @1.0];
-        spring.duration = 0.62;
+        spring.keyTimes = @[@0.0, @0.42, @0.70, @0.88, @1.0];
+        spring.duration = 0.95;
         spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         [layer addAnimation:spring forKey:@"duoTransition"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @0.0;
         fade.toValue = @1.0;
-        fade.duration = 0.22;
+        fade.duration = 0.32;
         [layer addAnimation:fade forKey:@"duoFade"];
+        [self.ring playFormationSweep];
     } else {
         self.ring.alpha = 0;
         CAAnimationGroup *group = [CAAnimationGroup animation];
         CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
         scale.fromValue = @1.0;
-        scale.toValue = @0.22;
+        scale.toValue = @0.18;
         CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
         spin.fromValue = @0.0;
-        spin.toValue = @1.7;
+        spin.toValue = @2.4;
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @1.0;
         fade.toValue = @0.0;
         group.animations = @[scale, spin, fade];
-        group.duration = 0.26;
+        group.duration = 0.42;
         group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
         [layer addAnimation:group forKey:@"duoTransition"];
     }
@@ -176,6 +229,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         NSNumber *alpha = objc_getAssociatedObject(v, &DuoNativeAlphaKey);
         if (alpha) v.alpha = alpha.doubleValue;
         if (!CGAffineTransformIsIdentity(v.transform)) v.transform = CGAffineTransformIdentity;
+        [v.layer removeAnimationForKey:@"duoIcon"];
     }
 }
 - (void)tapped:(UITapGestureRecognizer *)tap {
@@ -312,6 +366,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             self.lastLog = CACurrentMediaTime();
             os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f)", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height);
         }
+        DuoCCExitStamp = CACurrentMediaTime();
         self.hasCollapseState = NO;
         [self restore];
         [self.ring removeFromSuperview];
@@ -366,6 +421,8 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     BOOL collapsed = [self collapsed];
     BOOL hadState = self.hasCollapseState;
     BOOL changed = hadState ? (collapsed != self.lastCollapsed) : collapsed;
+    if (collapsed && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp)) changed = YES;
+    if (DuoCCExitStamp > self.lastCCStamp) self.lastCCStamp = DuoCCExitStamp;
     self.hasCollapseState = YES;
     self.lastCollapsed = collapsed;
     BOOL animate = changed && cfg.enableTransitionAnimation;

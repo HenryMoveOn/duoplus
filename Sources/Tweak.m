@@ -234,6 +234,52 @@ static UIColor *DuoDefaultTint(void) {
     [text drawInRect:CGRectMake(c.x - ts.width / 2.0, c.y - ts.height / 2.0, ts.width, ts.height) withAttributes:attrs];
 }
 
+- (void)playFormationSweep {
+    DuoState *s = self.state;
+    DuoConfig *cfg = self.config;
+    if (!s || !cfg) return;
+    for (CALayer *l in self.layer.sublayers.copy)
+        if ([l.name isEqualToString:@"duoSweep"]) [l removeFromSuperlayer];
+    CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset - self.bottomInset));
+    CGFloat scale = MAX(0.5, cfg.indicatorSize);
+    CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
+    CGFloat lineW = MAX(0.8, cfg.lineWidth * scale * 0.72);
+    lineW = MIN(lineW, side * 0.14);
+    CGFloat radius = side * 0.5 - lineW / 2.0 - side * 0.10;
+    UIColor *tint = s.systemTint ? s.systemTint : DuoDefaultTint();
+    UIColor *col = cfg.enableCustomColors && cfg.customRingProgressColor ? cfg.customRingProgressColor : tint;
+    CAShapeLayer *sweep = [CAShapeLayer layer];
+    sweep.name = @"duoSweep";
+    sweep.frame = self.bounds;
+    sweep.fillColor = UIColor.clearColor.CGColor;
+    sweep.strokeColor = col.CGColor;
+    sweep.lineWidth = lineW;
+    sweep.lineCap = kCALineCapRound;
+    sweep.path = [UIBezierPath bezierPathWithArcCenter:center radius:radius startAngle:-M_PI_2 endAngle:M_PI * 1.5 clockwise:YES].CGPath;
+    sweep.strokeEnd = 0;
+    [self.layer addSublayer:sweep];
+    CABasicAnimation *draw = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+    draw.fromValue = @0.0;
+    draw.toValue = @1.0;
+    draw.duration = 0.85;
+    draw.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    draw.fillMode = kCAFillModeForwards;
+    draw.removedOnCompletion = NO;
+    [sweep addAnimation:draw forKey:@"draw"];
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @1.0;
+    fade.toValue = @0.0;
+    fade.beginTime = CACurrentMediaTime() + 0.55;
+    fade.duration = 0.55;
+    fade.fillMode = kCAFillModeBoth;
+    fade.removedOnCompletion = NO;
+    [sweep addAnimation:fade forKey:@"fade"];
+    __weak CAShapeLayer *weakSweep = sweep;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSweep removeFromSuperlayer];
+    });
+}
+
 - (void)drawRect:(CGRect)rect {
     (void)rect;
     DuoState *s = self.state;
