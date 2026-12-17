@@ -323,10 +323,16 @@ static UIColor *DuoDefaultTint(void) {
     // their places on the ring, then the battery line swells into the ring that
     // encloses them.
     CGFloat e = 1.0 - p;
-    CGFloat tIcons = DuoSmooth(0.00, 0.20, e);
-    CGFloat tMove  = DuoSmooth(0.18, 0.52, e);
-    CGFloat tRing  = DuoSmooth(0.50, 0.84, e);
-    CGFloat tText  = DuoSmooth(0.60, 0.92, e);
+    // Beat 1: the native glyphs turn into their simple counterparts in place.
+    CGFloat tIcons = DuoSmooth(0.00, 0.28, e);
+    // Beat 2: those counterparts travel to their places on the ring.
+    CGFloat tMove  = DuoSmooth(0.24, 0.62, e);
+    // Beat 3: the battery bar swells into the ring that encloses them.
+    CGFloat tRing  = DuoSmooth(0.40, 0.82, e);
+    // The percentage first appears inside the native battery, where its own
+    // number is, and then rides up to the top rim of the ring.
+    CGFloat tText  = DuoSmooth(0.05, 0.32, e);
+    CGFloat tNumMove = DuoSmooth(0.28, 0.86, e);
     CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset - self.bottomInset));
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
     CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
@@ -369,7 +375,11 @@ static UIColor *DuoDefaultTint(void) {
     CGRect textRect = CGRectZero;
     NSDictionary *textAttrs = nil;
     if (small.length) {
-        CGFloat fontSize = MAX(3.5, inner * MAX(0.25, cfg.batteryPercentSize) * 0.42);
+        CGFloat finalFontSize = MAX(3.5, inner * MAX(0.25, cfg.batteryPercentSize) * 0.42);
+        // Same number, same spot at first: the digits that sat inside the native
+        // battery become the ring's number, then climb onto the top rim.
+        CGFloat startFontSize = hasBatteryTarget ? MAX(3.0, batteryTarget.size.height * 0.55) : finalFontSize;
+        CGFloat fontSize = DuoLerp(startFontSize, finalFontSize, tNumMove);
         UIFont *font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
         UIColor *textColor = DuoColorAlpha(tint, textAlpha);
         textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:textColor};
@@ -379,7 +389,11 @@ static UIColor *DuoDefaultTint(void) {
             textAttrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:textColor};
             size = [small sizeWithAttributes:textAttrs];
         }
-        textRect = CGRectMake(ringCenter.x - size.width / 2, ringCenter.y - ringRadius - size.height / 2, size.width, size.height);
+        CGPoint numEnd = CGPointMake(ringCenter.x, ringCenter.y - ringRadius);
+        CGPoint numStart = hasBatteryTarget ? batteryCenter : numEnd;
+        CGFloat nx = DuoLerp(numStart.x, numEnd.x, tNumMove);
+        CGFloat ny = DuoLerp(numStart.y, numEnd.y, tNumMove);
+        textRect = CGRectMake(nx - size.width / 2, ny - size.height / 2, size.width, size.height);
     }
     // Center the entire SIM block on the bottom stroke, just as the percentage
     // is centered on the top stroke. Clip a transparent opening around both rows.
@@ -428,7 +442,8 @@ static UIColor *DuoDefaultTint(void) {
 
     // The battery starts as a straight horizontal bar with its charge as the
     // filled length, then fades out as the ring swells from the same spot.
-    CGFloat lineAlpha = tIcons * (1.0 - DuoSmooth(0.15, 0.60, tRing));
+    // The bar only grows once the number has left the battery's spot.
+    CGFloat lineAlpha = DuoSmooth(0.12, 0.45, tNumMove) * (1.0 - DuoSmooth(0.20, 0.70, tRing));
     if (lineAlpha > 0.01) {
         CGFloat lineHalf = hasBatteryTarget ? MAX(5.0, batteryTarget.size.width * 0.5) : MAX(5.0, side * 0.26);
         CGFloat y = batteryCenter.y;
@@ -470,7 +485,7 @@ static UIColor *DuoDefaultTint(void) {
                 CGRect rowRect = row == 0 ? s.nativeSignalTopRect : s.nativeSignalBottomRect;
                 if (CGRectIsNull(rowRect) || rowRect.size.width < 1.0 || rowRect.size.height < 1.0) rowRect = s.nativeSignalRect;
                 BOOL hasTarget = !CGRectIsNull(rowRect) && rowRect.size.width > 0.5 && rowRect.size.height > 0.5;
-                CGFloat targetDotR = hasTarget ? MAX(0.55, MIN(dotR, rowRect.size.height * 0.22)) : dotR;
+                CGFloat targetDotR = hasTarget ? MAX(0.55, MIN(dotR * 2.0, rowRect.size.height * 0.20)) : dotR;
                 for (int i = 0; i < 4; i++) {
                     CGPoint ringPoint = CGPointMake(center.x + (i - 1.5) * gap, dotsY + row * rowSpacing);
                     CGPoint point = ringPoint;
@@ -504,19 +519,25 @@ static UIColor *DuoDefaultTint(void) {
                                        DuoLerp(symTargetCenter.y, center.y, tMove));
     CGFloat symAlpha = tIcons;
     CGFloat symInner = MAX(2.0, inner);
+    // Each symbol starts at the size of the native glyph it replaces, so beat 1
+    // reads as the same icon turning into its simple form, not a swap.
+    CGFloat symStartSide = hasSymbolTarget ? MAX(2.0, MIN(symbolTarget.size.width, symbolTarget.size.height)) : symInner * 0.5;
+    CGFloat fanSide = DuoLerp(symStartSide, symInner * 0.64, tMove);
+    CGFloat boltSide = DuoLerp(MAX(3.0, symbolTarget.size.height * 0.8), symInner * 0.52, tMove);
+    CGFloat netTextH = DuoLerp(MAX(3.0, symbolTarget.size.height), symInner * 0.46, tMove);
 
     if (symAlpha > 0.005) {
         if (s.charging && cfg.showChargingBolt) {
-            [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - symInner * 0.12) side:symInner * 0.52 color:DuoColorAlpha(boltColor, symAlpha)];
+            [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - symInner * 0.12) side:boltSide color:DuoColorAlpha(boltColor, symAlpha)];
             if (s.wifiConnected) {
-                [self drawWifiFanCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.23) maxSide:symInner * 0.30 color:wifiColor alpha:0.95 * symAlpha];
+                [self drawWifiFanCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.23) maxSide:MIN(fanSide, symInner * 0.30) color:wifiColor alpha:0.95 * symAlpha];
             } else if (!s.airplaneMode && s.networkTypeText.length) {
-                [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.24) maxWidth:symInner * 0.9 maxHeight:symInner * 0.28 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
+                [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.24) maxWidth:symInner * 0.9 maxHeight:MIN(netTextH, symInner * 0.28) color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
             }
         } else if (s.wifiConnected) {
-            [self drawWifiFanCenter:symbolCenter maxSide:symInner * 0.64 color:wifiColor alpha:0.95 * symAlpha];
+            [self drawWifiFanCenter:symbolCenter maxSide:fanSide color:wifiColor alpha:0.95 * symAlpha];
         } else if (!s.airplaneMode && s.networkTypeText.length) {
-            [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:symInner * 0.9 maxHeight:symInner * 0.46 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
+            [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:symInner * 0.9 maxHeight:netTextH color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
         }
     }
     if (small.length && textAlpha > 0.005) [small drawInRect:textRect withAttributes:textAttrs];
