@@ -458,10 +458,10 @@ static UIColor *DuoDefaultTint(void) {
             } else if (s.networkTypeText.length) {
                 [self drawText:s.networkTypeText atCenter:CGPointMake(symbolCenter.x, symbolCenter.y + symInner * 0.24) maxWidth:symInner * 0.9 maxHeight:symInner * 0.28 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
             }
-        } else if (s.airplaneMode) {
-            [self drawText:@"✈" atCenter:symbolCenter maxWidth:symInner * 0.85 maxHeight:symInner * 0.5 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightSemibold];
         } else if (s.wifiConnected) {
             [self drawWifiFanCenter:symbolCenter maxSide:symInner * 0.64 color:wifiColor alpha:0.95 * symAlpha];
+        } else if (s.airplaneMode) {
+            [self drawText:@"✈" atCenter:symbolCenter maxWidth:symInner * 0.85 maxHeight:symInner * 0.5 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightSemibold];
         } else if (s.networkTypeText.length) {
             [self drawText:s.networkTypeText atCenter:symbolCenter maxWidth:symInner * 0.9 maxHeight:symInner * 0.46 color:DuoColorAlpha(wifiColor, symAlpha) weight:UIFontWeightHeavy];
         }

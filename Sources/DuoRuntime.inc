@@ -31,8 +31,14 @@ static BOOL DuoIsCellularItem(id item) {
 static BOOL DuoIsWifiItem(id item) {
     return DuoIsNamed(item, @[@"_UIStatusBarWifiItem", @"STUIStatusBarWifiItem"]);
 }
+static BOOL DuoIsAirplaneItem(id item) {
+    for (Class cls = [item class]; cls && cls != NSObject.class; cls = class_getSuperclass(cls)) {
+        if ([NSStringFromClass(cls) rangeOfString:@"Airplane" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    }
+    return NO;
+}
 static BOOL DuoReplacesItem(id item) {
-    return DuoIsBatteryItem(item) || DuoIsCellularItem(item) || DuoIsWifiItem(item);
+    return DuoIsBatteryItem(item) || DuoIsCellularItem(item) || DuoIsWifiItem(item) || DuoIsAirplaneItem(item);
 }
 static NSArray *DuoDisplayItems(UIView *bar) {
     id items = DuoValue(bar, @"items");
