@@ -1,0 +1,80 @@
+== AxsConfig (ro=20180 ip=0)
+== AxsDuoCombinedView (ro=20850 ip=20210)
+                             _wifiConnected @105574
+   	                          _airplaneMode  @105574
+   
+                          _vpnConnected  @105574
+                             _noService     @105574
+                             _charging      @105574
+                             _fullyCharged  @105574
+                             _lowPower      @105574
+                             _showChargingBolt @105574
+                             _showChargingTime @105574
+                             _showBatteryPercent @105574
+                             _signalBars    @105576
+                              _wifiBars      @105576
+   (                          _networkTypeText @105578
+   0                          _batteryLevel  @105590
+   8                          _ringWidth     @105590
+   @                          _minutesToFull @105576
+   H                          _batteryPercentSize @105590
+   P                          _ringSpanDeg   @105590
+   X                          _ringCenterDeg @105590
+   `                          _ringRadiusScale @105590
+   h                          _ringRadiusProgress @105590
+   p                          _ringStartAngleDeg @105590
+   x                          _dotsPathProgress @105590
+   Ä                          _dotsAlpha     @105590
+   à                          _fanAlpha      @105590
+   ê                          _signalColorOverride @105592
+   ò                          _wifiColorOverride @105592
+   †                          _ringTrackColorOverride @105592
+   ®                          _ringProgressColorOverride @105592
+   ∞                          _boltColorOverride @105592
+   ∏                          _designSide    @105590
+   ¿                          _ringCenterOffset @105603
+   –                          _dotsStartRect @105622
+== AxsDuoIslandGuard (ro=208e0 ip=0)
+== AxsDuoLayout (ro=20970 ip=0)
+== AxsDuoNetworkProbe (ro=20ad0 ip=20a00)
+                             _airplaneCache @105574
+                             _onChange      @105999
+                             _telephony     @106002
+                              _airplaneCacheTime @105590
+== AxsDuoPowerSource (ro=20b60 ip=0)
+== AxsDuoRevealAnimator (ro=20e20 ip=20bf0)
+                             _holdSeconds   @105590
+                             _fullDuration  @105590
+                             _onUpdate      @105999
+                              _target        @106048
+   (                          _link          @106050
+   0                          _phase         @105576
+   8                          _startedAt     @105590
+   @                          _from          @105590
+   H                          _duration      @105590
+   P                          _holdUntil     @105590
+   X                          _value         @105590
+== AxsDuoStatusState (ro=21710 ip=212a0)
+                             _wifiActive    @105574
+   	                          _applyingLayout @105574
+   
+                          _hasIslandFreeAnchor @105574
+                             _revealActive  @105574
+                             _cellular      @106479
+                             _signalItem    @106479
+                              _network       @106479
+   (                          _networkItem   @106479
+   0                          _networkType   @106479
+   8                          _battery       @106479
+   @                          _batteryPercent @106479
+   H                          _airplane      @106479
+   P                          _combinedView  @106489
+   X                          _networkTypeText @105578
+   `                          _lastCenterX   @105590
+   h                          _lastAnchorY   @105590
+   p                          _islandDriftStartTime @105590
+   x                          _revealAnimator @106511
+   Ä                          _hostTapGesture @106535
+   à                          _islandFreeAnchor @105603
+   ò                          _islandFreeHostSize @106561
+   ®                          _lastSignalSlot @105622

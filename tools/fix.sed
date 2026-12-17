@@ -1,0 +1,1 @@
+s|static uint64_t ptr(uint64_t slot) { uint64_t r = R8(slot); if (r & 0x8000000000000000ULL) return 0; return r & 0x7FFFFFFFFFFFULL; }|static uint64_t ptr(uint64_t slot) { return R8(slot) \& 0x7FFFFFFFFFFFULL; }|
