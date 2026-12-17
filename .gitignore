@@ -1,0 +1,9 @@
+tools/statusinspect
+tools/statusinterfaces.txt
+tools/statusdata.txt
+tools/statusnetwork.txt
+tools/stuiinterfaces.txt
+tools/stdata.txt
+tools/appinterfaces.txt
+tools/stregion.txt
+Sources/*.new
