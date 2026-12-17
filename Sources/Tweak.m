@@ -247,7 +247,7 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
     CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
 
-    // Ring radius leaves room at the bottom for the signal dots.
+    // Keep the established ring geometry; signal dots straddle its bottom rim.
     CGFloat lineW = MAX(0.8, cfg.lineWidth * scale * 0.72);
     lineW = MIN(lineW, side * 0.14);
     CGFloat radius = side * 0.5 - lineW / 2.0 - side * 0.10;
@@ -284,12 +284,24 @@ static UIColor *DuoDefaultTint(void) {
         }
         textRect = CGRectMake(center.x - size.width / 2, center.y - radius - size.height / 2, size.width, size.height);
     }
+    // Center the entire SIM block on the bottom stroke, just as the percentage
+    // is centered on the top stroke. Clip a transparent opening around both rows.
+    CGFloat dotR = MAX(0.85, side * 0.043);
+    CGFloat gap = dotR * 2.8;
+    int rows = s.hasSecondaryCellular ? 2 : 1;
+    CGFloat rowSpacing = dotR * 2.8;
+    CGFloat dotsY = center.y + radius - (rows - 1) * rowSpacing / 2.0;
+    CGRect signalRect = CGRectMake(center.x - 1.5 * gap - dotR, dotsY - dotR,
+                                   3 * gap + 2 * dotR, (rows - 1) * rowSpacing + 2 * dotR);
     CGContextSaveGState(ctx);
     if (small.length) {
         CGContextAddRect(ctx, self.bounds);
         CGContextAddRect(ctx, CGRectInset(textRect, -MAX(1.5, lineW * 0.65), -lineW / 2));
         CGContextEOClip(ctx);
     }
+    CGContextAddRect(ctx, self.bounds);
+    CGContextAddRect(ctx, CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35)));
+    CGContextEOClip(ctx);
     [self drawArcCenter:center radius:radius from:-90.0 to:270.0 color:ringTrack width:lineW];
 
     // Battery progress ring (starting at top, clockwise).
@@ -302,10 +314,6 @@ static UIColor *DuoDefaultTint(void) {
     CGContextRestoreGState(ctx);
 
     // One row per SIM, in the same top/bottom order as the native dual signal.
-    CGFloat dotR = MAX(0.85, side * 0.043);
-    CGFloat gap = dotR * 2.8;
-    CGFloat dotsY = center.y + radius + lineW / 2.0 + dotR * 1.4;
-    int rows = s.hasSecondaryCellular ? 2 : 1;
     for (int row = 0; row < rows; row++) {
         BOOL noService = row == 0 ? s.noService : s.secondaryNoService;
         int bars = row == 0 ? s.signalBars : s.secondarySignalBars;
@@ -319,9 +327,8 @@ static UIColor *DuoDefaultTint(void) {
         }
     }
 
-    // Move the network glyph down to leave room for the inset battery number.
-    CGFloat contentShift = small.length ? inner * 0.13 : 0;
-    CGPoint symbolCenter = CGPointMake(center.x, center.y + contentShift);
+    // Center the network content on the circle, independently of rim labels.
+    CGPoint symbolCenter = center;
 
     if (s.charging && cfg.showChargingBolt) {
         [self drawBoltAt:CGPointMake(symbolCenter.x, symbolCenter.y - inner * 0.12) side:inner * 0.52 color:boltColor];

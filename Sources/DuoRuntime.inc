@@ -226,8 +226,8 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     BOOL hasTopText = cfg.showBatteryPercent || (cfg.showChargingTime && self.state.charging && self.state.minutesToFull > 0);
     CGFloat topInset = hasTopText ? ceil(MAX(5.0, side * MAX(0.25, cfg.batteryPercentSize) * 0.42) * 0.7 + 1) : 0;
     self.ring.topInset = topInset;
-    CGFloat dotR = MAX(0.85, side * 0.043);
-    CGFloat bottomInset = self.state.hasSecondaryCellular ? ceil(MAX(2.0, dotR * 5.2 - side * 0.14)) : 0.0;
+    // The SIM rows now straddle the bottom rim and fit within the ring's side.
+    CGFloat bottomInset = 0.0;
     self.ring.bottomInset = bottomInset;
     CGRect cluster = CGRectNull;
     for (id display in displays) {
