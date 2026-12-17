@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // DuoStatus-like status bar indicator for iOS 17 / roothide.
 // Ring = battery, bottom dots = signal, center = Wi-Fi / network type.
-// Tap the ring to reveal the system status bar icons for ~2 seconds.
+// The ring is static except for the short transition after Control Center dismisses.
 
 #import <UIKit/UIKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -106,7 +106,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 - (void)reload {
     self.enabled = DuoBool(@"enabled", YES);
     self.enableTransitionAnimation = DuoBool(@"enableTransitionAnimation", YES);
-    self.transitionDuration = DuoFloat(@"transitionDuration", 1.24);
+    self.transitionDuration = DuoFloat(@"transitionDuration", 1.6);
     self.showBatteryPercent = DuoBool(@"showBatteryPercent", YES);
     self.showChargingBolt = DuoBool(@"showChargingBolt", YES);
     self.showChargingTime = DuoBool(@"showChargingTime", NO);
@@ -317,22 +317,14 @@ static UIColor *DuoDefaultTint(void) {
     if (!ctx) return;
 
     CGFloat p = DuoClamp01(self.revealProgress);
-    // Entrance timeline: e = 0 is the native status bar, e = 1 the final ring.
-    // The change runs in three clear beats: the signal / Wi-Fi / battery icons
-    // change into their simple forms, then the dots and the Wi-Fi fan travel to
-    // their places on the ring, then the battery line swells into the ring that
-    // encloses them.
+    // Control Center return is a compact system-style handoff: the native glyphs
+    // cross-fade locally, then settle into the ring with one shared ease curve.
     CGFloat e = 1.0 - p;
-    // Beat 1: the native glyphs turn into their simple counterparts in place.
-    CGFloat tIcons = DuoSmooth(0.00, 0.28, e);
-    // Beat 2: those counterparts travel to their places on the ring.
-    CGFloat tMove  = DuoSmooth(0.24, 0.62, e);
-    // Beat 3: the battery bar swells into the ring that encloses them.
-    CGFloat tRing  = DuoSmooth(0.40, 0.82, e);
-    // The percentage first appears inside the native battery, where its own
-    // number is, and then rides up to the top rim of the ring.
-    CGFloat tText  = DuoSmooth(0.05, 0.32, e);
-    CGFloat tNumMove = DuoSmooth(0.28, 0.86, e);
+    CGFloat tIcons = DuoSmooth(0.00, 0.42, e);
+    CGFloat tMove  = DuoSmooth(0.06, 0.72, e);
+    CGFloat tRing  = DuoSmooth(0.04, 0.86, e);
+    CGFloat tText  = DuoSmooth(0.10, 0.44, e);
+    CGFloat tNumMove = DuoSmooth(0.24, 0.84, e);
     CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset - self.bottomInset));
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
     CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
@@ -345,13 +337,14 @@ static UIColor *DuoDefaultTint(void) {
     CGRect batteryTarget = s.nativeBatteryRect;
     BOOL hasBatteryTarget = !CGRectIsNull(batteryTarget) && batteryTarget.size.width > 1.0 && batteryTarget.size.height > 1.0;
     CGPoint batteryCenter = hasBatteryTarget ? CGPointMake(CGRectGetMidX(batteryTarget), CGRectGetMidY(batteryTarget)) : center;
-    // The ring swells out of the battery's spot into the full circle.
+    // The ring grows as a rounded arc from a compact scale and settles into
+    // place. It never uses a straight battery line as an intermediate shape.
     CGFloat ringAlpha = tRing;
-    CGPoint ringCenter = CGPointMake(DuoLerp(batteryCenter.x, center.x, tRing), DuoLerp(batteryCenter.y, center.y, tRing));
-    CGFloat startRadius = hasBatteryTarget ? MAX(1.2, MIN(batteryTarget.size.width, batteryTarget.size.height) * 0.45) : MAX(1.0, radius * 0.12);
+    CGPoint ringCenter = CGPointMake(DuoLerp(batteryCenter.x, center.x, tMove), DuoLerp(batteryCenter.y, center.y, tMove));
+    CGFloat startRadius = hasBatteryTarget ? MAX(radius * 0.70, MIN(batteryTarget.size.width, batteryTarget.size.height) * 0.45) : radius * 0.82;
     CGFloat ringRadius = DuoLerp(startRadius, radius, tRing);
-    CGFloat ringW = lineW * DuoLerp(0.55, 1.0, tRing);
-    CGFloat span = 360.0 * tRing;
+    CGFloat ringW = lineW * DuoLerp(0.92, 1.0, tRing);
+    CGFloat span = 360.0 * DuoSmooth(0.02, 0.90, e);
 
     // Colors.
     UIColor *tint = s.systemTint ? s.systemTint : DuoDefaultTint();
@@ -439,34 +432,6 @@ static UIColor *DuoDefaultTint(void) {
         }
     }
     CGContextRestoreGState(ctx);
-
-    // The battery starts as a straight horizontal bar with its charge as the
-    // filled length, then fades out as the ring swells from the same spot.
-    // The bar only grows once the number has left the battery's spot.
-    CGFloat lineAlpha = DuoSmooth(0.12, 0.45, tNumMove) * (1.0 - DuoSmooth(0.20, 0.70, tRing));
-    if (lineAlpha > 0.01) {
-        CGFloat lineHalf = hasBatteryTarget ? MAX(5.0, batteryTarget.size.width * 0.5) : MAX(5.0, side * 0.26);
-        CGFloat y = batteryCenter.y;
-        CGFloat lw = MAX(1.4, lineW * 1.05);
-        UIBezierPath *bar = [UIBezierPath bezierPath];
-        [bar moveToPoint:CGPointMake(batteryCenter.x - lineHalf, y)];
-        [bar addLineToPoint:CGPointMake(batteryCenter.x + lineHalf, y)];
-        bar.lineWidth = lw;
-        bar.lineCapStyle = kCGLineCapRound;
-        [DuoColorAlpha(ringTrack, lineAlpha) setStroke];
-        [bar stroke];
-        CGFloat frac = MAX(0.0, MIN(1.0, s.batteryLevel));
-        if (s.charging && frac <= 0.0) frac = 0.01;
-        if (frac > 0.0) {
-            UIBezierPath *fill = [UIBezierPath bezierPath];
-            [fill moveToPoint:CGPointMake(batteryCenter.x - lineHalf, y)];
-            [fill addLineToPoint:CGPointMake(batteryCenter.x - lineHalf + 2 * lineHalf * frac, y)];
-            fill.lineWidth = lw;
-            fill.lineCapStyle = kCGLineCapRound;
-            [DuoColorAlpha(progress, lineAlpha) setStroke];
-            [fill stroke];
-        }
-    }
 
     // Signal dots: four per row (eight for a dual-SIM device). In airplane mode
     // a single plane replaces them; otherwise each dot starts on its native bar

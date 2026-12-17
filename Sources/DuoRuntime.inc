@@ -87,7 +87,6 @@ static BOOL DuoInControlCenter(UIView *host) {
     if (host.frame.size.height > 66.0) return YES;
     return NO;
 }
-static NSTimeInterval DuoCCExitStamp;
 @interface DuoAttachment : NSObject
 @property (nonatomic, weak) UIView *bar;
 @property (nonatomic, strong) DuoRingView *ring;
@@ -170,12 +169,16 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     }
     NSTimeInterval t = (CACurrentMediaTime() - self.revealStart) / MAX(0.05, self.revealDuration);
     CGFloat linear = DuoClamp01(t);
-    // Spread the morph across the whole duration. An ease-out "spring" here
-    // front-loads almost all of the shape change into the first fraction of a
-    // second and then only drifts, so the three beats read as one instant jump
-    // plus a twitch. Smoothstep (slow-in, fast-middle, slow-out) gives every
-    // beat the same share of the timeline, so they are actually seen in order.
-    CGFloat eased = DuoSmooth(0.0, 1.0, linear);
+    // Ease-in-out keeps the middle of the morph — the icons travelling and the
+    // arc closing into a ring — on screen for most of the run, instead of an
+    // ease-out that is already 87% done at the halfway mark.
+    CGFloat eased;
+    if (linear < 0.5) {
+        eased = 4.0 * linear * linear * linear;
+    } else {
+        CGFloat f = -2.0 * linear + 2.0;
+        eased = 1.0 - f * f * f / 2.0;
+    }
     CGFloat p = self.revealFrom + (self.revealTo - self.revealFrom) * eased;
     self.revealProgress = p;
     [self applyRevealProgress];
@@ -404,8 +407,6 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             self.lastLog = CACurrentMediaTime();
             os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f) ccp=%d ccw=%d", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height, DuoCCControllerPresenting(), DuoCCWindowVisible());
         }
-        DuoCCExitStamp = CACurrentMediaTime();
-        self.hasCollapseState = NO;
         self.lastInCC = YES;
         [self restore];
         // Native icons are on screen in Control Center: hold the morph at its
@@ -424,8 +425,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     if (!self.ring) {
         self.ring = [[DuoRingView alloc] initWithFrame:CGRectZero];
         self.ring.isAccessibilityElement = YES;
-        self.ring.accessibilityTraits = UIAccessibilityTraitButton;
-        [self.ring addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+        self.ring.accessibilityTraits = UIAccessibilityTraitImage;
     }
     if (self.ring.superview != host) [host addSubview:self.ring];
     [self readState:displays];
@@ -468,31 +468,28 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     self.ring.config = cfg;
     [self captureNativeRects:displays];
     BOOL collapsed = [self collapsed];
-    BOOL hadState = self.hasCollapseState;
-    BOOL changed = hadState ? (collapsed != self.lastCollapsed) : collapsed;
+    // A new status-bar instance must appear in its settled ring state. The only
+    // animated entrance is the one immediately after Control Center dismisses.
     BOOL fromCC = self.lastInCC;
     self.lastInCC = NO;
-    if (collapsed && (!self.animatingReveal) && (self.ring.alpha < 0.01 || DuoCCExitStamp > self.lastCCStamp || fromCC)) changed = YES;
-    if (DuoCCExitStamp > self.lastCCStamp) self.lastCCStamp = DuoCCExitStamp;
     self.hasCollapseState = YES;
     self.lastCollapsed = collapsed;
-    BOOL animate = changed && cfg.enableTransitionAnimation;
-    CGFloat targetProgress = collapsed ? 0.0 : 1.0;
+    BOOL animate = fromCC && cfg.enableTransitionAnimation;
+    CGFloat targetProgress = 0.0;
     if (self.animatingReveal) {
-        // A reveal is already playing: leave it running. Only retarget when the
-        // requested end really differs, so the constant stream of layout/style
-        // updates cannot restart it every frame and cut the entrance short.
+        // Layout/style callbacks continue while the dismissal animation runs;
+        // keep the user-configured duration.
         if (fabs(self.revealTo - targetProgress) > 0.001) {
-            [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
+            [self startRevealTo:targetProgress duration:MAX(0.3, cfg.transitionDuration)];
         }
     } else if (animate) {
-        if (fromCC || (!hadState && collapsed)) self.revealProgress = 1.0;
-        [self startRevealTo:targetProgress duration:MAX(0.1, cfg.transitionDuration)];
+        self.revealProgress = 1.0;
+        [self startRevealTo:targetProgress duration:MAX(0.3, cfg.transitionDuration)];
     } else {
         self.revealProgress = targetProgress;
         [self applyRevealProgress];
     }
-    self.ring.accessibilityLabel = [NSString stringWithFormat:@"Duo 电量 %d%%，%@，轻点展开系统状态栏", (int)lround(self.state.batteryLevel * 100), self.state.wifiConnected ? @"Wi-Fi" : self.state.networkTypeText];
+    self.ring.accessibilityLabel = [NSString stringWithFormat:@"Duo 电量 %d%%，%@", (int)lround(self.state.batteryLevel * 100), self.state.wifiConnected ? @"Wi-Fi" : self.state.networkTypeText];
     for (id display in displays) [self applyDisplay:display captureAlpha:NO collapsed:collapsed ? 1 : 0 animated:animate];
     [self.ring setNeedsDisplay];
     if (CACurrentMediaTime() - self.lastLog > 4) {
