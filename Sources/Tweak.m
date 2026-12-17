@@ -151,6 +151,7 @@ static UIColor *DuoColorFromHex(NSString *hex) {
 @interface DuoRingView : UIView
 @property (nonatomic, strong) DuoState *state;
 @property (nonatomic, strong) DuoConfig *config;
+@property (nonatomic, assign) CGFloat topInset;
 @end
 
 @implementation DuoRingView
@@ -238,9 +239,9 @@ static UIColor *DuoDefaultTint(void) {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
-    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    CGFloat side = MIN(self.bounds.size.width, MAX(1.0, self.bounds.size.height - self.topInset));
     CGFloat scale = MAX(0.5, cfg.indicatorSize);
-    CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds) - side * 0.04);
+    CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), self.topInset + side * 0.5 - side * 0.04);
 
     // Ring radius leaves room at the bottom for the signal dots.
     CGFloat lineW = MAX(0.8, cfg.lineWidth * scale * 0.72);
@@ -338,7 +339,8 @@ static UIColor *DuoDefaultTint(void) {
             attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: [tint colorWithAlphaComponent:0.9], NSParagraphStyleAttributeName: ps };
             ts = [small sizeWithAttributes:attrs];
         }
-        CGFloat y = center.y + inner * 0.26;
+        CGFloat gap = MAX(1.5, lineW * 0.7);
+        CGFloat y = center.y - radius - lineW / 2.0 - gap - ts.height / 2.0;
         [small drawInRect:CGRectMake(center.x - ts.width / 2.0, y - ts.height / 2.0, ts.width, ts.height) withAttributes:attrs];
     }
 }

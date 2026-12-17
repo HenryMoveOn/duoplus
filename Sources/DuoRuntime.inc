@@ -203,6 +203,11 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         [self.ring addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
     }
     if (self.ring.superview != host) [host addSubview:self.ring];
+    [self readState:displays];
+    CGFloat side = MIN(46, MAX(14, 24 * MAX(0.5, cfg.indicatorSize)));
+    BOOL hasTopText = cfg.showBatteryPercent || (cfg.showChargingTime && self.state.charging && self.state.minutesToFull > 0);
+    CGFloat topInset = hasTopText ? ceil(MAX(5.0, side * MAX(0.25, cfg.batteryPercentSize) * 0.42) * 1.3 + side * 0.14 + 2) : 0;
+    self.ring.topInset = topInset;
     CGRect cluster = CGRectNull;
     for (id display in displays) {
         UIView *view = DuoValue(display, @"view");
@@ -212,11 +217,10 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         cluster = CGRectIsNull(cluster) ? r : CGRectUnion(cluster, r);
     }
     if (!CGRectIsNull(cluster)) {
-        CGFloat side = MIN(46, MAX(14, 24 * MAX(0.5, cfg.indicatorSize)));
-        self.ring.bounds = CGRectMake(0, 0, side, side);
-        self.ring.center = CGPointMake(CGRectGetMidX(cluster) + cfg.offsetX, CGRectGetMidY(cluster) + cfg.offsetY);
+        self.ring.bounds = CGRectMake(0, 0, side, side + topInset);
+        self.ring.center = CGPointMake(CGRectGetMidX(cluster) + cfg.offsetX,
+                                       CGRectGetMidY(cluster) + cfg.offsetY - topInset * 0.5);
     }
-    [self readState:displays];
     id attrs = DuoValue(anchor, @"overriddenStyleAttributes") ?: DuoValue(region, @"overriddenStyleAttributes");
     SEL styleSelector = NSSelectorFromString(@"styleAttributesForStyle:");
     if (!attrs && [bar respondsToSelector:styleSelector]) {

@@ -116,6 +116,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>指示器大小 · 整体缩放</string>
+			<key>footerText</key>
+			<string>调整圆环、网络图标和信号点的整体大小。向右变大，向左变小；默认 1.2。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>1.2</real>
@@ -131,6 +139,14 @@
 			<real>2.5</real>
 			<key>showValue</key>
 			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>圆环线宽 · 电量边框粗细</string>
+			<key>footerText</key>
+			<string>只调整电量圆环的粗细，不改变圆环直径。向右变粗，向左变细；默认 1.8。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -152,6 +168,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>水平偏移 · 左右位置</string>
+			<key>footerText</key>
+			<string>移动整个指示器。负数向左，正数向右，0 为系统默认位置；范围 −60～60 点。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -170,6 +194,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>垂直偏移 · 上下位置</string>
+			<key>footerText</key>
+			<string>移动整个指示器。负数向上，正数向下，0 为系统默认位置；范围 −20～20 点。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -185,6 +217,14 @@
 			<real>20</real>
 			<key>showValue</key>
 			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>电量文字大小 · 圆环上方数字</string>
+			<key>footerText</key>
+			<string>只调整圆环正上方电量数字的字号。向右变大，向左变小；默认 0.8。需开启「显示剩余电量」。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
