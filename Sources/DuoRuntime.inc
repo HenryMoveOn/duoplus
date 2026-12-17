@@ -46,6 +46,26 @@ static NSArray *DuoDisplayItems(UIView *bar) {
     return result;
 }
 
+static BOOL DuoInControlCenter(UIView *host) {
+    UIWindow *win = host.window;
+    NSString *wn = win ? NSStringFromClass(win.class) : @"";
+    if ([wn rangeOfString:@"ControlCenter" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    for (UIView *v = host; v; v = v.superview) {
+        if ([NSStringFromClass(v.class) rangeOfString:@"ControlCenter" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    }
+    Class cc = NSClassFromString(@"SBControlCenterController");
+    if (cc) {
+        id shared = nil;
+        SEL sharedSel = NSSelectorFromString(@"sharedInstance");
+        if ([cc respondsToSelector:sharedSel]) shared = ((id (*)(id, SEL))objc_msgSend)(cc, sharedSel);
+        for (NSString *name in @[@"isPresenting", @"_isPresenting", @"isPresented", @"_isPresented"]) {
+            SEL s = NSSelectorFromString(name);
+            if (shared && [shared respondsToSelector:s] && ((BOOL (*)(id, SEL))objc_msgSend)(shared, s)) return YES;
+        }
+    }
+    if (host.frame.size.height > 66.0) return YES;
+    return NO;
+}
 @interface DuoAttachment : NSObject
 @property (nonatomic, weak) UIView *bar;
 @property (nonatomic, strong) DuoRingView *ring;
@@ -221,9 +241,13 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         self.updating = NO;
         return;
     }
-    // Control Center stretches this status bar and shows its own native icons;
-    // anchoring to it would put the ring off that line, so withdraw it there.
-    if (host.frame.size.height > 66.0) {
+    // Control Center shows its own native icons on its own status bar and
+    // stretches the desktop bar; withdraw there so the native status bar shows.
+    if (DuoInControlCenter(host)) {
+        if (CACurrentMediaTime() - self.lastLog > 4) {
+            self.lastLog = CACurrentMediaTime();
+            os_log(TweakLog(), "DuoWithdrawn bar=%{public}@ host=%{public}@ window=%{public}@ hostFrame=(%.1f,%.1f,%.1f,%.1f)", NSStringFromClass(bar.class), NSStringFromClass(host.class), NSStringFromClass(host.window.class), host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height);
+        }
         [self restore];
         [self.ring removeFromSuperview];
         self.updating = NO;
@@ -285,7 +309,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         for (UIView *view in self.managedViews) if (view.window && view.alpha < 0.01) hidden++;
         os_log(TweakLog(), "DuoData current=%{public}@ battery=%{public}@ wifi=%{public}@", NSStringFromClass([DuoValue(bar, @"currentData") class]), DuoValue(DuoValue(bar, @"currentData"), @"mainBatteryEntry"), DuoValue(DuoValue(bar, @"currentData"), @"wifiEntry"));
         os_log(TweakLog(), "DuoSignals dual=%d top=%d bottom=%d monochrome=%d", self.state.hasSecondaryCellular, self.state.signalBars, self.state.secondarySignalBars, !cfg.enableCustomColors);
-        os_log(TweakLog(), "DuoAttached host=%{public}@ region=%{public}@ hidden=%lu collapsed=%d tint=%{public}@ center=(%.1f,%.1f) hostFrame=(%.1f,%.1f,%.1f,%.1f) cluster=(%.1f,%.1f,%.1f,%.1f) battery=%.2f wifi=%d", NSStringFromClass(host.class), DuoValue(region, @"identifier"), (unsigned long)hidden, collapsed, self.state.systemTint.description, self.ring.center.x, self.ring.center.y, host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height, cluster.origin.x, cluster.origin.y, cluster.size.width, cluster.size.height, self.state.batteryLevel, self.state.wifiConnected);
+        os_log(TweakLog(), "DuoAttached host=%{public}@ window=%{public}@ region=%{public}@ hidden=%lu collapsed=%d tint=%{public}@ center=(%.1f,%.1f) hostFrame=(%.1f,%.1f,%.1f,%.1f) cluster=(%.1f,%.1f,%.1f,%.1f) battery=%.2f wifi=%d", NSStringFromClass(host.class), NSStringFromClass(host.window.class), DuoValue(region, @"identifier"), (unsigned long)hidden, collapsed, self.state.systemTint.description, self.ring.center.x, self.ring.center.y, host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height, cluster.origin.x, cluster.origin.y, cluster.size.width, cluster.size.height, self.state.batteryLevel, self.state.wifiConnected);
     }
     self.updating = NO;
 }
