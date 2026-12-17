@@ -290,7 +290,7 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat gap = dotR * 2.8;
     int rows = s.hasSecondaryCellular ? 2 : 1;
     CGFloat rowSpacing = dotR * 2.8;
-    CGFloat dotsY = center.y + radius - (rows - 1) * rowSpacing / 2.0;
+    CGFloat dotsY = center.y + radius - MAX(0.8, side * 0.045) - (rows - 1) * rowSpacing / 2.0;
     CGRect signalRect = CGRectMake(center.x - 1.5 * gap - dotR, dotsY - dotR,
                                    3 * gap + 2 * dotR, (rows - 1) * rowSpacing + 2 * dotR);
     CGContextSaveGState(ctx);

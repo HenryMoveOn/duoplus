@@ -207,8 +207,23 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     if (![host isKindOfClass:UIView.class] || !host.window) {
         if (CACurrentMediaTime() - self.lastLog > 4) {
             self.lastLog = CACurrentMediaTime();
-            os_log(TweakLog(), "DuoWaiting bar=%{public}@ displays=%lu anchor=%d region=%{public}@", NSStringFromClass(bar.class), (unsigned long)displays.count, anchor != nil, DuoValue(region, @"identifier"));
+            NSMutableString *items = [NSMutableString string];
+            for (id display in displays) {
+                id item = DuoValue(display, @"item");
+                id r = DuoValue(display, @"region");
+                UIView *v = DuoValue(display, @"view");
+                [items appendFormat:@"%@/%@:%d:%d ", NSStringFromClass([item class]), DuoValue(r, @"identifier"), [DuoValue(display, @"enabled") boolValue], [v isKindOfClass:UIView.class] && v.superview ? 1 : 0];
+            }
+            os_log(TweakLog(), "DuoWaiting bar=%{public}@ frame=(%.1f,%.1f,%.1f,%.1f) displays=%lu anchor=%d region=%{public}@ items={%{public}@}", NSStringFromClass(bar.class), bar.frame.origin.x, bar.frame.origin.y, bar.frame.size.width, bar.frame.size.height, (unsigned long)displays.count, anchor != nil, DuoValue(region, @"identifier"), items);
         }
+        [self restore];
+        [self.ring removeFromSuperview];
+        self.updating = NO;
+        return;
+    }
+    // Control Center stretches this status bar and shows its own native icons;
+    // anchoring to it would put the ring off that line, so withdraw it there.
+    if (host.frame.size.height > 66.0) {
         [self restore];
         [self.ring removeFromSuperview];
         self.updating = NO;
@@ -270,7 +285,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
         for (UIView *view in self.managedViews) if (view.window && view.alpha < 0.01) hidden++;
         os_log(TweakLog(), "DuoData current=%{public}@ battery=%{public}@ wifi=%{public}@", NSStringFromClass([DuoValue(bar, @"currentData") class]), DuoValue(DuoValue(bar, @"currentData"), @"mainBatteryEntry"), DuoValue(DuoValue(bar, @"currentData"), @"wifiEntry"));
         os_log(TweakLog(), "DuoSignals dual=%d top=%d bottom=%d monochrome=%d", self.state.hasSecondaryCellular, self.state.signalBars, self.state.secondarySignalBars, !cfg.enableCustomColors);
-        os_log(TweakLog(), "DuoAttached host=%{public}@ hidden=%lu collapsed=%d tint=%{public}@ center=(%.1f,%.1f) battery=%.2f wifi=%d", NSStringFromClass(host.class), (unsigned long)hidden, collapsed, self.state.systemTint.description, self.ring.center.x, self.ring.center.y, self.state.batteryLevel, self.state.wifiConnected);
+        os_log(TweakLog(), "DuoAttached host=%{public}@ region=%{public}@ hidden=%lu collapsed=%d tint=%{public}@ center=(%.1f,%.1f) hostFrame=(%.1f,%.1f,%.1f,%.1f) cluster=(%.1f,%.1f,%.1f,%.1f) battery=%.2f wifi=%d", NSStringFromClass(host.class), DuoValue(region, @"identifier"), (unsigned long)hidden, collapsed, self.state.systemTint.description, self.ring.center.x, self.ring.center.y, host.frame.origin.x, host.frame.origin.y, host.frame.size.width, host.frame.size.height, cluster.origin.x, cluster.origin.y, cluster.size.width, cluster.size.height, self.state.batteryLevel, self.state.wifiConnected);
     }
     self.updating = NO;
 }
