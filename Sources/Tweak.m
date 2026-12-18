@@ -424,6 +424,16 @@ static UIColor *DuoDefaultTint(void) {
             CGContextAddRect(ctx, self.bounds);
             CGContextAddRect(ctx, gapRect);
             CGContextEOClip(ctx);
+        } else if (rows == 1) {
+            // Single-SIM: the dots sit 2pt above the stroke; cut the stroke away
+            // past its lower edge so no sliver shows under the four dots.
+            CGRect gapRect = CGRectMake(signalRect.origin.x - MAX(1.0, lineW * 0.5),
+                                        signalRect.origin.y - MAX(0.6, lineW * 0.35),
+                                        signalRect.size.width + 2 * MAX(1.0, lineW * 0.5),
+                                        signalRect.size.height + MAX(0.6, lineW * 0.35) + lineW + 2.0);
+            CGContextAddRect(ctx, self.bounds);
+            CGContextAddRect(ctx, gapRect);
+            CGContextEOClip(ctx);
         } else {
             // Cut the stroke away around the signal dots so the ring does not
             // cross behind them: both SIM rows and the single-SIM row.
