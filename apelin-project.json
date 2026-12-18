@@ -163,7 +163,7 @@
   "package": {
     "id": "com.qweasdhxy.statusplus",
     "name": "Duo状态栏",
-    "version": "0.0.2",
+    "version": "0.0.3",
     "description": "状态栏三合一指示器：圆环显示电量，底部圆点显示信号，环内显示 Wi-Fi 或 5G/4G，点按展开系统图标。",
     "icon": "https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.dev.tweak.png",
     "author": "qweasdhxy",

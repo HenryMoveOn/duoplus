@@ -397,7 +397,13 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat gap = dotR * 2.8;
     int rows = s.hasSecondaryCellular ? 2 : 1;
     CGFloat rowSpacing = dotR * 2.8;
-    CGFloat dotsY = center.y + radius - MAX(0.8, side * 0.045) - 1.0 - (rows - 1) * rowSpacing / 2.0;
+    CGFloat dotVerticalOffset = MAX(0.8, side * 0.045) + 1.0;
+    // Dual-SIM keeps its tuned layout unchanged: the two rows bracket the
+    // bottom stroke. Single-SIM instead sits centred on the stroke line so the
+    // ring threads straight through the four dots.
+    CGFloat dotsY = (rows > 1)
+        ? center.y + radius - dotVerticalOffset - (rows - 1) * rowSpacing / 2.0
+        : center.y + radius;
     CGRect signalRect = CGRectMake(center.x - 1.5 * gap - dotR, dotsY - dotR,
                                    3 * gap + 2 * dotR, (rows - 1) * rowSpacing + 2 * dotR);
     CGContextSaveGState(ctx);
@@ -407,7 +413,6 @@ static UIColor *DuoDefaultTint(void) {
         CGContextEOClip(ctx);
     }
     if (tIcons > 0.01) {
-        CGRect gapRect;
         if (s.airplaneMode) {
             // The plane is drawn from an emoji whose glyph box runs taller than
             // the dot rows, so open a slot that fits it rather than letting the
@@ -415,13 +420,19 @@ static UIColor *DuoDefaultTint(void) {
             CGFloat iconH = MAX(signalRect.size.height, MAX(dotR * 3.0, side * 0.18) * 1.35);
             CGFloat halfH = iconH * 0.5 + MAX(0.6, lineW * 0.5);
             CGFloat halfW = signalRect.size.width * 0.5 + MAX(1.0, lineW * 0.6);
-            gapRect = CGRectMake(CGRectGetMidX(signalRect) - halfW, CGRectGetMidY(signalRect) - halfH, halfW * 2.0, halfH * 2.0);
-        } else {
-            gapRect = CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35));
+            CGRect gapRect = CGRectMake(CGRectGetMidX(signalRect) - halfW, CGRectGetMidY(signalRect) - halfH, halfW * 2.0, halfH * 2.0);
+            CGContextAddRect(ctx, self.bounds);
+            CGContextAddRect(ctx, gapRect);
+            CGContextEOClip(ctx);
+        } else if (rows > 1) {
+            // Dual-SIM keeps its tuned cut-out so the stroke still steps around
+            // the two dot rows.
+            CGRect gapRect = CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35));
+            CGContextAddRect(ctx, self.bounds);
+            CGContextAddRect(ctx, gapRect);
+            CGContextEOClip(ctx);
         }
-        CGContextAddRect(ctx, self.bounds);
-        CGContextAddRect(ctx, gapRect);
-        CGContextEOClip(ctx);
+        // Single-SIM: no cut-out — the ring runs behind the four dots.
     }
     if (ringAlpha > 0.01 && span > 0.5) {
         CGFloat startDeg = -90.0;
