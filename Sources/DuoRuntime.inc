@@ -356,6 +356,14 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
             s.wifiBars = [DuoValue(DuoValue(item, @"signalView"), @"numberOfActiveBars") intValue];
         }
     }
+    // The private chargingState on the battery view can be missing or 0 on newer
+    // iOS; fall back to the public UIDevice state so the charging colour and bolt
+    // still light up when a charger is connected.
+    if (!s.charging) {
+        UIDeviceBatteryState bs = device.batteryState;
+        s.charging = (bs == UIDeviceBatteryStateCharging || bs == UIDeviceBatteryStateFull);
+        s.fullyCharged = (bs == UIDeviceBatteryStateFull);
+    }
 }
 - (void)update {
     if (self.updating || !DuoRuntimeReady) return;
