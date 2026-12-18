@@ -353,6 +353,9 @@ static UIColor *DuoDefaultTint(void) {
     UIColor *signalColor = cfg.enableCustomColors && cfg.customSignalColor ? cfg.customSignalColor : tint;
     UIColor *wifiColor = cfg.enableCustomColors && cfg.customWifiColor ? cfg.customWifiColor : tint;
     UIColor *boltColor = cfg.enableCustomColors && cfg.customBoltColor ? cfg.customBoltColor : tint;
+    // While charging, the progress ring turns sky blue so the state reads at a
+    // glance even before the bolt or time label is noticed.
+    if (s.charging) progress = [UIColor colorWithRed:0.35 green:0.70 blue:1.0 alpha:1.0];
 
     // The number straddles the top rim. Cut the stroke away instead of painting
     // an opaque background over it: this stays correct on translucent backdrops.
