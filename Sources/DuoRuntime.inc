@@ -437,7 +437,7 @@ static DuoAttachment *DuoAttachmentForBar(UIView *bar, BOOL create) {
     }
     if (self.ring.superview != host) [host addSubview:self.ring];
     [self readState:displays];
-    CGFloat side = MIN(46, MAX(14, 24 * MAX(0.5, cfg.indicatorSize)));
+    CGFloat side = MIN(120, MAX(14, 24 * MAX(0.5, cfg.indicatorSize)));
     BOOL hasTopText = cfg.showBatteryPercent || (cfg.showChargingTime && self.state.charging && self.state.minutesToFull > 0);
     CGFloat topInset = hasTopText ? ceil(MAX(5.0, side * MAX(0.25, cfg.batteryPercentSize) * 0.42) * 0.7 + 1) : 0;
     self.ring.topInset = topInset;
