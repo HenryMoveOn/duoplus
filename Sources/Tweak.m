@@ -399,11 +399,11 @@ static UIColor *DuoDefaultTint(void) {
     CGFloat rowSpacing = dotR * 2.8;
     CGFloat dotVerticalOffset = MAX(0.8, side * 0.045) + 1.0;
     // Dual-SIM keeps its tuned layout unchanged: the two rows bracket the
-    // bottom stroke. Single-SIM instead sits centred on the stroke line so the
-    // ring threads straight through the four dots.
+    // bottom stroke. Single-SIM sits 2pt above the stroke line, inside the
+    // cut-out the ring opens for it.
     CGFloat dotsY = (rows > 1)
         ? center.y + radius - dotVerticalOffset - (rows - 1) * rowSpacing / 2.0
-        : center.y + radius;
+        : center.y + radius - 2.0;
     CGRect signalRect = CGRectMake(center.x - 1.5 * gap - dotR, dotsY - dotR,
                                    3 * gap + 2 * dotR, (rows - 1) * rowSpacing + 2 * dotR);
     CGContextSaveGState(ctx);
@@ -424,15 +424,14 @@ static UIColor *DuoDefaultTint(void) {
             CGContextAddRect(ctx, self.bounds);
             CGContextAddRect(ctx, gapRect);
             CGContextEOClip(ctx);
-        } else if (rows > 1) {
-            // Dual-SIM keeps its tuned cut-out so the stroke still steps around
-            // the two dot rows.
+        } else {
+            // Cut the stroke away around the signal dots so the ring does not
+            // cross behind them: both SIM rows and the single-SIM row.
             CGRect gapRect = CGRectInset(signalRect, -MAX(1.0, lineW * 0.5), -MAX(0.6, lineW * 0.35));
             CGContextAddRect(ctx, self.bounds);
             CGContextAddRect(ctx, gapRect);
             CGContextEOClip(ctx);
         }
-        // Single-SIM: no cut-out — the ring runs behind the four dots.
     }
     if (ringAlpha > 0.01 && span > 0.5) {
         CGFloat startDeg = -90.0;
